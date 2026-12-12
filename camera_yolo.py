@@ -612,6 +612,10 @@ def main():
             if RECORD_VIDEO:
                 recorder.update(annotated)
 
+            # Live annotated video on the dashboard
+            if dashboard is not None:
+                dashboard.live_frame(annotated)
+
             # Save annotated frames every 5 seconds
             if now_m >= next_frame_save:
 

@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field
 
 from api import live
 from api.auth import ROLE_PERMISSIONS, Auth, user_payload
+from api.live_video import LiveVideo
 from api.reports import Reports
 from api.translator import Translator
 
@@ -118,6 +119,8 @@ translator = Translator(db, ROOT / "api" / "translation_fixes.json", use_model=U
 if USE_TRANSLATION_MODEL:
     translator.preload()
 hub = live.AlertHub()
+video = LiveVideo()
+MAX_LIVE_FRAME = 2 * 1024 * 1024  # bytes
 
 app = FastAPI(title="AI SafeSight API")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
@@ -321,6 +324,24 @@ async def ingest_tracks(body: IngestTracks):
     if new:
         await hub.broadcast({"type": "stats", "camera_id": cam, "ts": ts})
     return {"ok": True, "new_tracks": new}
+
+
+@api.post("/ingest/frame", status_code=204, dependencies=[Depends(require_ingest)])
+async def ingest_frame(request: Request, camera_id: str = Query(...)):
+    """Newest annotated camera frame (raw JPEG body) for the dashboard's live video. Kept in memory only."""
+    jpeg = await request.body()
+    if len(jpeg) > MAX_LIVE_FRAME:
+        raise HTTPException(status_code=413, detail="Frame too large")
+    if not jpeg.startswith(b"\xff\xd8"):
+        raise HTTPException(status_code=400, detail="Body must be a JPEG image")
+    await video.put(live.camera_id(camera_id), jpeg)
+    return Response(status_code=204)
+
+
+@api.get("/live/cameras")
+def live_cameras(user=Depends(auth.require("view_alerts"))):
+    """Cameras that sent a live frame in the last 5 seconds."""
+    return {"cameras": video.live_cameras()}
 
 
 @api.post("/detect")
@@ -586,6 +607,45 @@ async def ws_alerts(ws: WebSocket):
         pass
     finally:
         hub.clients.discard(ws)
+
+
+@app.websocket("/ws/live")
+async def ws_live(ws: WebSocket):
+    """Live annotated video. First message {"token": ..., "camera": "cam1"}; later {"camera": ...} switches camera.
+    The server then sends each new frame as a binary JPEG message (newest only: slow viewers skip frames)."""
+    await ws.accept()
+    try:
+        first = await asyncio.wait_for(ws.receive_json(), timeout=10)
+        user = auth.user_for_token(str(first.get("token", "")))
+    except (asyncio.TimeoutError, HTTPException, ValueError, AttributeError, WebSocketDisconnect):
+        await ws.close(code=4401)
+        return
+    if "view_alerts" not in ROLE_PERMISSIONS.get(user["role"], []):
+        await ws.close(code=4403)
+        return
+    state = {"camera": live.camera_id(first.get("camera") or "cam1")}
+
+    async def receive():
+        while True:
+            msg = await ws.receive_json()
+            if isinstance(msg, dict) and msg.get("camera"):
+                state["camera"] = live.camera_id(msg["camera"])
+
+    receiver = asyncio.create_task(receive())
+    try:
+        await ws.send_json({"type": "ready", "camera": state["camera"]})
+        last_seq, camera = 0, state["camera"]
+        while not receiver.done():
+            if camera != state["camera"]:
+                last_seq, camera = 0, state["camera"]
+            frame = await video.next_frame(camera, last_seq, timeout=1.0)
+            if frame is not None:
+                last_seq = frame[0]
+                await ws.send_bytes(frame[1])
+    except (WebSocketDisconnect, RuntimeError):
+        pass
+    finally:
+        receiver.cancel()
 
 
 if SERVE_FRONTEND:

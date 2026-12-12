@@ -107,6 +107,11 @@ Compliance needs to know how many people were seen, not only the ones in violati
 ```
 Response: `{"ok": true, "new_tracks": 1}`. New ids count in `persons_seen`; the call also marks the camera online.
 
+### `POST /api/ingest/frame?camera_id=cam1` *(added)*
+The newest annotated frame (boxes drawn) for the dashboard's live video. Body: the raw JPEG bytes, `Content-Type: image/jpeg`, at most 2 MB. Same key rule as the other ingest calls (`X-API-Key` when `SAFESIGHT_INGEST_KEY` is set). Response: `204`.
+
+The backend keeps only the newest frame per camera, in memory (nothing is saved to disk or the database). `dashboard_link.py` sends about 10 frames/s, 960 px wide, JPEG quality 70 (about 35 KB a frame, 3 Mbit/s). It sends them from their own thread and connection, so video never delays a violation. Change this with `SAFESIGHT_LIVE_FPS` (`0` = off), `SAFESIGHT_LIVE_WIDTH` and `SAFESIGHT_LIVE_QUALITY`.
+
 ## Backend → Dashboard (WebSocket `/ws/alerts`)
 
 The first message from the dashboard must be `{"token": "<login token>"}`; the backend answers `{"type": "ready"}`.
@@ -126,6 +131,12 @@ The first message from the dashboard must be `{"token": "<login token>"}`; the b
 }
 ```
 Other message types: `{"type": "event_end", "event_id": "…", "ts": "…"}`, `{"type": "stats", "camera_id": "…", "ts": "…"}` (counters changed, refresh) and *(added)* `{"type": "ack", "alert_id": "…"}`.
+
+## Backend → Dashboard live video (WebSocket `/ws/live`) *(added)*
+
+The first message must be `{"token": "<login token>", "camera": "cam1"}`. The role needs `view_alerts`. The backend answers `{"type": "ready", "camera": "cam1"}`, then sends every new frame of that camera as a **binary** message holding one JPEG. A slow viewer gets the newest frame and skips the ones in between, so it never falls behind. Send `{"camera": "cam2"}` at any time to switch camera. Close codes: `4401` bad or missing token, `4403` not allowed.
+
+`GET /api/live/cameras` returns `{"cameras": ["cam1"]}`: the cameras that sent a frame in the last 5 s.
 
 ## REST endpoints (Dashboard → Backend)
 

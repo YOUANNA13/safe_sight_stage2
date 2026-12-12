@@ -273,6 +273,44 @@ function connectAlerts(onMessage, onExpired, onStatus) {
   open();
 }
 
+// Live annotated camera video over /ws/live: each binary message is one JPEG frame (the newest one).
+// onFrame(objectUrl) gets a blob URL for an <img>; the previous URL is freed once the next frame is shown.
+function connectLiveVideo(camera, onFrame, onExpired) {
+  if (USE_MOCK) return { setCamera: function () {} };
+  const session = getSession();
+  if (!session) return { setCamera: function () {} };
+  const url = API_URL.replace(/^http/, "ws") + "/ws/live";
+  let ws = null, retry = 1000, prevUrl = null;
+  function open() {
+    ws = new WebSocket(url);
+    ws.binaryType = "blob";
+    ws.onopen = function () {
+      ws.send(JSON.stringify({ token: session.token, camera: camera }));
+    };
+    ws.onmessage = function (e) {
+      if (typeof e.data === "string") { retry = 1000; return; } // {"type": "ready"}
+      const objectUrl = URL.createObjectURL(e.data);
+      onFrame(objectUrl);
+      if (prevUrl) URL.revokeObjectURL(prevUrl);
+      prevUrl = objectUrl;
+    };
+    ws.onclose = function (e) {
+      if (e.code === 4401) return onExpired();
+      if (e.code === 4403) return;
+      setTimeout(open, retry);
+      retry = Math.min(retry * 2, 30000);
+    };
+  }
+  open();
+  return {
+    setCamera: function (cam) {
+      if (!cam || cam === camera) return;
+      camera = cam;
+      if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ camera: cam }));
+    },
+  };
+}
+
 const snapshotCache = new Map();
 function getSnapshotUrl(snapshotUrl, width) {
   // width: ask the API for a small thumbnail (tables, cards) instead of the full camera frame

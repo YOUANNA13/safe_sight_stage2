@@ -43,6 +43,7 @@ const translations = {
     viewAll: "View all",
     latestFrame: "Latest violation frame",
     noFrameYet: "No violation frames yet",
+    liveVideo: "Live video",
     safetyAnalytics: "Safety analytics",
     violationsLabel: "Violations",
     topViolations: "Top violations",

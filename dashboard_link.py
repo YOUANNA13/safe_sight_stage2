@@ -32,6 +32,10 @@ DASHBOARD_DIR = Path(os.environ.get("SAFESIGHT_DIR", Path(__file__).resolve().pa
 API_URL = os.environ.get("SAFESIGHT_API", "http://127.0.0.1:8000")
 CAMERA_ID = os.environ.get("SAFESIGHT_CAMERA_ID", "cam1")
 
+LIVE_FPS = float(os.environ.get("SAFESIGHT_LIVE_FPS", "10"))      # live video frames per second (0 = off)
+LIVE_WIDTH = int(os.environ.get("SAFESIGHT_LIVE_WIDTH", "960"))    # live video width in pixels
+LIVE_QUALITY = int(os.environ.get("SAFESIGHT_LIVE_QUALITY", "70"))  # JPEG quality 1-100
+
 VIOLATION_CLASSES = ("no_helmet", "no_vest")
 WINDOW = 10          # frames of history per person
 START_HITS = 6       # violation in >= 6 of the last 10 frames -> event start
@@ -77,6 +81,74 @@ def snapshot_b64(frame, box):
     return base64.b64encode(buf.tobytes()).decode() if ok else None
 
 
+class LiveVideoSender:
+    """Sends the newest annotated frame to POST /api/ingest/frame for the dashboard's live video.
+
+    Own thread and one-frame slot, separate from the violation queue: video never delays a violation,
+    and if the network is slow older frames are simply skipped. One kept-alive HTTP connection.
+    """
+
+    def __init__(self, api_url, camera_id, key):
+        import requests  # installed with ultralytics
+        self.url = api_url + "/api/ingest/frame"
+        self.params = {"camera_id": camera_id}
+        self.session = requests.Session()
+        self.session.headers["Content-Type"] = "image/jpeg"
+        if key:
+            self.session.headers["X-API-Key"] = key
+        self.period = 1.0 / LIVE_FPS
+        self.slot = None
+        self.cond = threading.Condition()
+        self.running = True
+        self.warned = False
+        self.thread = threading.Thread(target=self._loop, daemon=True)
+        self.thread.start()
+
+    def update(self, frame):
+        with self.cond:
+            self.slot = frame
+            self.cond.notify()
+
+    def _loop(self):
+        next_send = 0.0
+        while self.running:
+            with self.cond:
+                self.cond.wait_for(lambda: self.slot is not None or not self.running)
+                frame, self.slot = self.slot, None
+            if frame is None:
+                continue
+            wait = next_send - time.monotonic()
+            if wait > 0:
+                time.sleep(wait)
+                with self.cond:  # a newer frame may have arrived while waiting
+                    if self.slot is not None:
+                        frame, self.slot = self.slot, None
+            next_send = time.monotonic() + self.period
+            h, w = frame.shape[:2]
+            if w > LIVE_WIDTH:
+                frame = cv2.resize(frame, (LIVE_WIDTH, int(h * LIVE_WIDTH / w)), interpolation=cv2.INTER_AREA)
+            ok, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, LIVE_QUALITY])
+            if not ok:
+                continue
+            try:
+                r = self.session.post(self.url, params=self.params, data=buf.tobytes(), timeout=5)
+                if r.status_code >= 400 and not self.warned:
+                    print(f"[LIVE] /api/ingest/frame -> {r.status_code} {r.text[:200]}")
+                    self.warned = True
+            except Exception as e:  # dashboard down: keep the camera running
+                if not self.warned:
+                    print(f"[LIVE] Live video not sent ({e}). Camera keeps working.")
+                    self.warned = True
+                time.sleep(1)
+
+    def stop(self):
+        with self.cond:
+            self.running = False
+            self.cond.notify()
+        self.thread.join(timeout=5)
+        self.session.close()
+
+
 class DashboardLink:
 
     def __init__(self, names, api_url=API_URL, camera_id=CAMERA_ID):
@@ -98,6 +170,7 @@ class DashboardLink:
         self.running = True
         self.thread = threading.Thread(target=self._sender, daemon=True)
         self.thread.start()
+        self.video = LiveVideoSender(self.api, self.camera_id, self.key) if LIVE_FPS > 0 else None
 
         print(f"[DASHBOARD] Sending to {self.api} as {self.camera_id} | "
               f"thresholds: default {self.default_conf}, per class {self.class_conf}")
@@ -215,7 +288,14 @@ class DashboardLink:
             "violation": ev["violation"], "state": "end", "ts": now_iso()})
         print(f"[VIOLATION] ended {ev['violation']} | person {tid}")
 
+    def live_frame(self, annotated):
+        """Newest annotated frame (with boxes) for the dashboard's live video. Returns at once."""
+        if self.video is not None:
+            self.video.update(annotated)
+
     def stop(self):
+        if self.video is not None:
+            self.video.stop()
         for tid, ev in self.open_events.items():
             self._end(tid, ev)
         self.open_events.clear()

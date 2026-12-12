@@ -586,6 +586,7 @@
 
       let newAlertIds = new Set();
       let latestAlerts = [];
+      const liveAlerts = new Map(); // alert_id -> alert shown from the WebSocket, until GET /alerts returns it
       let cameraList = [];
       let selectedCamera = null;
       let liveSnapshot = null;
@@ -638,13 +639,61 @@
         });
       }
 
+      // Live annotated video from the camera pipeline. While frames keep coming the panel shows the video;
+      // after LIVE_STALE_MS without a frame it falls back to the latest violation frame.
+      const LIVE_STALE_MS = 3000;
+      let liveVideo = null, liveVideoImg = null, liveVideoAt = 0;
+
+      function liveCamera() {
+        if (selectedCamera !== null) return selectedCamera;
+        const online = cameraList.find(function (c) { return c.online; });
+        return online ? online.id : "cam1";
+      }
+
+      function liveVideoActive() {
+        return liveVideoAt > 0 && Date.now() - liveVideoAt < LIVE_STALE_MS;
+      }
+
+      function showLiveVideoFrame(url) {
+        const frame = document.getElementById("liveFrame");
+        const wasActive = liveVideoActive();
+        if (!liveVideoImg || !frame.contains(liveVideoImg)) {
+          liveVideoImg = document.createElement("img");
+          liveVideoImg.className = "live-img live-video";
+          liveVideoImg.alt = t("liveVideo");
+          frame.innerHTML = "";
+          frame.appendChild(liveVideoImg);
+        }
+        liveVideoImg.src = url;
+        liveVideoAt = Date.now();
+        if (!wasActive) renderLive();
+      }
+
+      setInterval(function () {
+        if (liveVideoAt > 0 && !liveVideoActive()) {
+          liveVideoAt = 0;
+          liveVideoImg = null;
+          liveSnapshot = null;
+          renderLive();
+        }
+      }, 1000);
+
       async function renderLive() {
         if (!hasPermission("view_alerts")) return;
         const frame = document.getElementById("liveFrame");
         const caption = document.getElementById("liveCaption");
+        if (liveVideo) liveVideo.setCamera(liveCamera());
         let alert = latestAlerts.find(function (a) {
           return a.snapshot_url && (selectedCamera === null || a.camera_id === selectedCamera);
         });
+        if (liveVideoActive()) {
+          document.getElementById("liveTitle").textContent = cameraName(liveCamera()) + " · " + t("liveVideo");
+          caption.innerHTML = alert && alert.violation
+            ? `${t("latestFrame")}: <span class="chip ${alert.severity}">${t(alert.severity)}</span> ` +
+              `${t(alert.violation)} · ${tsTime(alert.ts)}`
+            : "";
+          return;
+        }
         if (!alert && selectedCamera !== null) {
           const cam = cameraList.find(function (c) { return c.id === selectedCamera; });
           if (cam && cam.last_snapshot_url) alert = { snapshot_url: cam.last_snapshot_url, camera_id: cam.id };
@@ -672,6 +721,10 @@
         }
       }
       document.getElementById("liveExpand").addEventListener("click", function () {
+        if (liveVideoActive()) {
+          const box = document.getElementById("liveFrame");
+          if (box.requestFullscreen) return box.requestFullscreen();
+        }
         const img = document.querySelector("#liveFrame img");
         if (img) openFrame(img.src);
       });
@@ -752,7 +805,12 @@
             renderCameras();
           }
           if (hasPermission("view_alerts")) {
-            latestAlerts = await getAlerts();
+            const fetched = await getAlerts();
+            // Keep live alerts this (possibly older) response does not have yet, so they don't disappear.
+            liveAlerts.forEach(function (a, id) {
+              if (fetched.some(function (f) { return f.alert_id === id; })) liveAlerts.delete(id);
+            });
+            latestAlerts = Array.from(liveAlerts.values()).concat(fetched).slice(0, 50);
             renderAlertCards();
             renderAlertTable();
             renderLive();
@@ -761,6 +819,28 @@
           if (e.status === 401) return logout();
           status.textContent = t("apiError");
         }
+      }
+
+      // Show a live violation (or its end) at once from the WebSocket message itself, without waiting for
+      // refreshAll(): the message already carries what the alert cards, table and live frame need.
+      // refreshAll() still runs afterwards (throttled) to update KPIs, charts and reports.
+      function showLiveMessage(msg) {
+        if (!hasPermission("view_alerts")) return;
+        if (msg.type === "violation") {
+          if (latestAlerts.some(function (a) { return a.alert_id === msg.alert_id; })) return;
+          const alert = Object.assign({ acknowledged: false, end_ts: null }, msg);
+          liveAlerts.set(msg.alert_id, alert);
+          latestAlerts = [alert].concat(latestAlerts).slice(0, 50);
+        } else if (msg.type === "event_end") {
+          const a = latestAlerts.find(function (x) { return x.event_id === msg.event_id; });
+          if (!a || a.end_ts) return;
+          a.end_ts = msg.ts;
+        } else {
+          return;
+        }
+        renderAlertCards();
+        renderAlertTable();
+        renderLive();
       }
 
       // One refresh at a time: live events (WebSocket) can arrive many times per second while the camera runs.
@@ -815,8 +895,10 @@
       document.addEventListener("visibilitychange", function () { if (!document.hidden) refreshAll(); });
 
       if (hasPermission("view_alerts")) {
+        liveVideo = connectLiveVideo(liveCamera(), showLiveVideoFrame, logout);
         connectAlerts(function (msg) {
           if (msg.type === "violation") newAlertIds.add(msg.alert_id);
+          showLiveMessage(msg);
           refreshAll();
           setTimeout(function () {
             newAlertIds = new Set();
