@@ -43,6 +43,17 @@ const translations = {
     viewAll: "View all",
     latestFrame: "Latest violation frame",
     noFrameYet: "No violation frames yet",
+    liveVideo: "Live video",
+    darkMode: "Dark mode",
+    navHome: "Home",
+    ackShort: "Done",
+    settings: "Settings",
+    language: "Language",
+    more: "More",
+    tapCamera: "Tap a camera to watch it live",
+    openViolations: "Open violations",
+    siteSafe: "Site is safe · no open violations",
+    tapToView: "Tap to view",
     safetyAnalytics: "Safety analytics",
     violationsLabel: "Violations",
     topViolations: "Top violations",
@@ -127,7 +138,7 @@ const FIXED = {
 };
 
 const I18N_DEFAULT_API = "http://127.0.0.1:8000";
-const CACHE_KEY = "i18n_cache_ar_v3";
+const CACHE_KEY = "i18n_cache_ar_v4";
 
 let arCache = {};
 try {

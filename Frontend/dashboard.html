@@ -6,7 +6,11 @@
     <title>AI SafeSight</title>
     <link rel="icon" href="logo.svg" />
     <link rel="stylesheet" href="style.css?v=20261129c" />
-    <link rel="stylesheet" href="dashboard.css?v=20261129c" />
+    <link rel="stylesheet" href="dashboard.css?v=20261213d" />
+    <script>
+      try { document.documentElement.dataset.theme = localStorage.getItem("theme") === "dark" ? "dark" : "light"; }
+      catch (e) { document.documentElement.dataset.theme = "light"; }
+    </script>
     <script src="auth.js?v=20261129c"></script>
     <script>
       if (!getSession()) window.location.replace("index.html");
@@ -15,73 +19,120 @@
   </head>
   <body class="dash">
     <div class="app">
-      <aside class="sidebar" id="sidebar">
-        <div class="side-brand">
-          <img src="logo-dark-bg.svg" alt="" />
-          <div class="side-wordmark"><span>AI</span> SafeSight</div>
-          <div class="side-tagline" data-i18n="tagline"></div>
-        </div>
-
-        <nav class="side-nav">
-          <button class="nav-item" data-view="overview">
-            <svg viewBox="0 0 24 24"><path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
-            <span data-i18n="navDashboard"></span>
-          </button>
-          <button class="nav-item" data-view="check" data-permission="check_image">
-            <svg viewBox="0 0 24 24"><path d="M3 8a2 2 0 0 1 2-2h2l2-2h6l2 2h2a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><circle cx="12" cy="13" r="3.5"/></svg>
-            <span data-i18n="checkImage"></span>
-          </button>
-          <button class="nav-item" data-view="alerts" data-permission="view_alerts">
-            <svg viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>
-            <span data-i18n="navAlerts"></span>
-            <span class="nav-badge" id="navAlertBadge" hidden></span>
-          </button>
-          <button class="nav-item" data-view="analytics" data-permission="view_stats">
-            <svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
-            <span data-i18n="analytics"></span>
-          </button>
-          <button class="nav-item" data-view="reports" data-permission="view_reports">
-            <svg viewBox="0 0 24 24"><path d="M6 2h9l5 5v14a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1z"/><path d="M14 2v6h6M9 13h6M9 17h6"/></svg>
-            <span data-i18n="navReports"></span>
-          </button>
-          <button class="nav-item" data-view="users" data-permission="view_users">
-            <svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M17 11a3 3 0 1 0 0-6M22 21a6 6 0 0 0-4-5.6"/></svg>
-            <span data-i18n="users"></span>
-          </button>
-        </nav>
-
-        <div class="side-user">
-          <div class="avatar" id="userAvatar"></div>
-          <div class="side-user-text">
-            <div id="userName"></div>
-            <div id="userRole" class="side-role"></div>
-          </div>
-        </div>
-        <button class="nav-item side-logout" onclick="logout()">
-          <svg viewBox="0 0 24 24"><path d="M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 17l-5-5 5-5M5 12h11"/></svg>
-          <span data-i18n="logout"></span>
-        </button>
-      </aside>
-      <div class="side-backdrop" id="sideBackdrop"></div>
-
       <div class="main">
         <header class="dash-header">
-          <button class="menu-btn" id="menuBtn" aria-label="Menu">
-            <svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
-          </button>
+          <img class="head-logo logo-for-light" src="logo.svg" alt="" />
+          <img class="head-logo logo-for-dark" src="logo-dark-bg.svg" alt="" />
           <div class="dash-title">
             <h1 id="viewTitle"></h1>
-            <p data-i18n="overviewSubtitle"></p>
           </div>
           <div class="dash-header-actions">
             <span class="status-pill" id="statusPill"><i></i><span id="statusText"></span></span>
-            <span class="clock" id="clock"></span>
-            <button class="lang-btn" onclick="toggleLang()" data-i18n="langBtn"></button>
           </div>
         </header>
 
         <main class="content">
           <section class="view" data-view="overview">
+            <button class="site-banner" id="siteBanner" data-permission="view_alerts" type="button">
+              <svg class="sb-icon ok" viewBox="0 0 24 24"><path d="M12 2l8 3v6c0 5-3.5 9-8 11-4.5-2-8-6-8-11V5z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg>
+              <svg class="sb-icon warn" viewBox="0 0 24 24"><path d="M12 3l10 18H2zM12 10v5M12 18v.01"/></svg>
+              <span class="sb-text"><b id="siteBannerTitle"></b><span id="siteBannerSub"></span></span>
+              <svg class="sb-arrow" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg>
+            </button>
+
+            <div class="panel live-panel" data-permission="view_alerts">
+              <div class="panel-head">
+                <h2><span class="live-dot" id="liveDot"></span><span id="liveTitle"></span></h2>
+                <button class="icon-btn" id="liveExpand" aria-label="Full screen">
+                  <svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+                </button>
+              </div>
+              <div class="live-frame" id="liveFrame">
+                <p class="muted-text" data-i18n="noFrameYet"></p>
+              </div>
+              <p class="live-caption" id="liveCaption"></p>
+            </div>
+
+            <div class="panel" data-permission="view_alerts">
+              <div class="panel-head">
+                <h2 data-i18n="recentAlerts"></h2>
+                <button class="link-btn" data-goto="alerts"><span data-i18n="viewAll"></span></button>
+              </div>
+              <div class="alert-cards" id="alertCards"></div>
+            </div>
+          </section>
+
+          <section class="view" data-view="cameras" data-permission="view_stats" hidden>
+            <p class="muted-text" data-i18n="tapCamera"></p>
+            <div class="camera-list" id="cameraList"></div>
+          </section>
+
+          <section class="view" data-view="settings" hidden>
+            <div class="panel user-card">
+              <div class="avatar" id="userAvatar"></div>
+              <div class="side-user-text">
+                <div id="userName"></div>
+                <div id="userRole" class="side-role"></div>
+              </div>
+            </div>
+
+            <div class="panel settings-list">
+              <button class="setting-row" type="button" onclick="toggleLang()">
+                <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+                <span data-i18n="language"></span>
+                <b class="setting-value" data-i18n="langBtn"></b>
+              </button>
+              <button class="setting-row" type="button" id="themeRow" role="switch" aria-checked="false">
+                <svg viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
+                <span data-i18n="darkMode"></span>
+                <i class="switch"></i>
+              </button>
+            </div>
+
+            <div class="panel settings-list" id="moreList">
+              <h2 class="settings-head" data-i18n="more"></h2>
+              <button class="setting-row" type="button" data-goto="check" data-permission="check_image">
+                <svg viewBox="0 0 24 24"><path d="M3 8a2 2 0 0 1 2-2h2l2-2h6l2 2h2a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><circle cx="12" cy="13" r="3.5"/></svg>
+                <span data-i18n="checkImage"></span>
+              </button>
+              <button class="setting-row" type="button" data-goto="analytics" data-permission="view_stats">
+                <svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
+                <span data-i18n="analytics"></span>
+              </button>
+              <button class="setting-row" type="button" data-goto="reports" data-permission="view_reports">
+                <svg viewBox="0 0 24 24"><path d="M6 2h9l5 5v14a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1z"/><path d="M14 2v6h6M9 13h6M9 17h6"/></svg>
+                <span data-i18n="navReports"></span>
+              </button>
+              <button class="setting-row" type="button" data-goto="users" data-permission="view_users">
+                <svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M17 11a3 3 0 1 0 0-6M22 21a6 6 0 0 0-4-5.6"/></svg>
+                <span data-i18n="users"></span>
+              </button>
+            </div>
+
+            <button class="logout-btn" type="button" onclick="logout()">
+              <svg viewBox="0 0 24 24"><path d="M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 17l-5-5 5-5M5 12h11"/></svg>
+              <span data-i18n="logout"></span>
+            </button>
+          </section>
+
+          <section class="view" data-view="check" data-permission="check_image" hidden>
+            <div class="panel">
+              <p id="modelNotice" class="notice" hidden></p>
+              <label class="upload-btn">
+                <input type="file" id="imageInput" accept="image/*" hidden />
+                <svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg>
+                <span data-i18n="chooseImage"></span>
+              </label>
+              <canvas id="preview" hidden></canvas>
+              <p id="status"></p>
+            </div>
+          </section>
+
+          <section class="view" data-view="alerts" data-permission="view_alerts" hidden>
+            <div class="alert-cards alert-list" id="alertsList"></div>
+          </section>
+
+          <section class="view" data-view="analytics" data-permission="view_stats" hidden>
             <div class="kpis" data-permission="view_stats">
               <div class="kpi">
                 <div class="kpi-icon blue"><svg viewBox="0 0 24 24"><path d="M3 8a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM16 10l5-3v10l-5-3"/></svg></div>
@@ -100,34 +151,6 @@
                 <div class="kpi-icon green"><svg viewBox="0 0 24 24"><path d="M12 2l8 3v6c0 5-3.5 9-8 11-4.5-2-8-6-8-11V5z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg></div>
                 <div class="kpi-text"><b id="statCompliance">-</b><span data-i18n="safetyScore"></span></div>
                 <svg class="spark green" id="sparkCompliance" viewBox="0 0 100 32" preserveAspectRatio="none"></svg>
-              </div>
-            </div>
-
-            <div class="row-main">
-              <div class="panel" data-permission="view_stats">
-                <div class="panel-head"><h2 data-i18n="camerasTitle"></h2></div>
-                <div class="camera-list" id="cameraList"></div>
-              </div>
-
-              <div class="panel live-panel" data-permission="view_alerts">
-                <div class="panel-head">
-                  <h2><span class="live-dot" id="liveDot"></span><span id="liveTitle"></span></h2>
-                  <button class="icon-btn" id="liveExpand" aria-label="Full screen">
-                    <svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
-                  </button>
-                </div>
-                <div class="live-frame" id="liveFrame">
-                  <p class="muted-text" data-i18n="noFrameYet"></p>
-                </div>
-                <p class="live-caption" id="liveCaption"></p>
-              </div>
-
-              <div class="panel" data-permission="view_alerts">
-                <div class="panel-head">
-                  <h2 data-i18n="recentAlerts"></h2>
-                  <button class="link-btn" data-goto="alerts"><span data-i18n="viewAll"></span></button>
-                </div>
-                <div class="alert-cards" id="alertCards"></div>
               </div>
             </div>
 
@@ -167,40 +190,6 @@
                 </div>
               </div>
             </div>
-          </section>
-
-          <section class="view" data-view="check" data-permission="check_image" hidden>
-            <div class="panel">
-              <p id="modelNotice" class="notice" hidden></p>
-              <label class="upload-btn">
-                <input type="file" id="imageInput" accept="image/*" hidden />
-                <svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg>
-                <span data-i18n="chooseImage"></span>
-              </label>
-              <canvas id="preview" hidden></canvas>
-              <p id="status"></p>
-            </div>
-          </section>
-
-          <section class="view" data-view="alerts" data-permission="view_alerts" hidden>
-            <div class="panel table-panel">
-              <table>
-                <thead>
-                  <tr>
-                    <th data-i18n="time"></th>
-                    <th data-i18n="camera"></th>
-                    <th data-i18n="violation"></th>
-                    <th data-i18n="severity"></th>
-                    <th data-i18n="frame"></th>
-                    <th data-i18n="status"></th>
-                  </tr>
-                </thead>
-                <tbody id="alertsBody"></tbody>
-              </table>
-            </div>
-          </section>
-
-          <section class="view" data-view="analytics" data-permission="view_stats" hidden>
             <div class="panel">
               <div class="panel-head">
                 <p id="chartsEmpty" class="muted-text" hidden></p>
@@ -277,40 +266,70 @@
       </div>
     </div>
 
+    <nav class="bottom-nav" id="bottomNav">
+      <button class="nav-item" data-view="overview" type="button">
+        <svg viewBox="0 0 24 24"><path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
+        <span data-i18n="navHome"></span>
+      </button>
+      <button class="nav-item" data-view="alerts" data-permission="view_alerts" type="button">
+        <svg viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>
+        <span data-i18n="navAlerts"></span>
+        <span class="nav-badge" id="navAlertBadge" hidden></span>
+      </button>
+      <button class="nav-item" data-view="cameras" data-permission="view_stats" type="button">
+        <svg viewBox="0 0 24 24"><path d="M3 8a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM16 10l5-3v10l-5-3"/></svg>
+        <span data-i18n="cameras"></span>
+      </button>
+      <button class="nav-item" data-view="settings" type="button">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+        <span data-i18n="settings"></span>
+      </button>
+    </nav>
+
     <div id="frameView" class="frame-view" hidden onclick="this.hidden = true">
       <img id="frameViewImg" alt="" />
     </div>
 
-    <script src="i18n.js?v=20261129c"></script>
+    <script src="i18n.js?v=20261213c"></script>
     <script src="api.js?v=20261129c"></script>
     <script src="vendor/chart.umd.min.js"></script>
-    <script src="charts.js?v=20261129c"></script>
+    <script src="charts.js?v=20261213a"></script>
     <script>
       const session = requireAuth();
 
       const VIEW_TITLES = {
         overview: "safetyOverview", check: "checkImage", alerts: "navAlerts",
         analytics: "analytics", reports: "navReports", users: "users",
+        cameras: "camerasTitle", settings: "settings",
       };
+      // Views opened from the settings page keep the settings tab highlighted in the bottom bar.
+      const NAV_TAB = { check: "settings", analytics: "settings", reports: "settings", users: "settings" };
       let currentView = "overview";
 
       function viewAllowed(name) {
-        const btn = document.querySelector('.nav-item[data-view="' + name + '"]');
-        return btn && !btn.hidden;
+        const section = document.querySelector('section.view[data-view="' + name + '"]');
+        return section && (!section.dataset.permission || hasPermission(section.dataset.permission));
+      }
+
+      // People who can't see alerts have nothing on the overview: their home is the analytics page.
+      function homeView() {
+        return hasPermission("view_alerts") || !hasPermission("view_stats") ? "overview" : "analytics";
       }
 
       function showView(name) {
-        if (!VIEW_TITLES[name] || !viewAllowed(name)) name = "overview";
+        if (name === "overview") name = homeView();
+        if (!VIEW_TITLES[name] || !viewAllowed(name)) name = homeView();
         currentView = name;
         document.querySelectorAll("section.view").forEach(function (v) {
           v.hidden = v.dataset.view !== name ||
             (v.dataset.permission && !hasPermission(v.dataset.permission));
         });
+        const tab = name === homeView() ? "overview" : NAV_TAB[name] || name;
         document.querySelectorAll(".nav-item[data-view]").forEach(function (b) {
-          b.classList.toggle("active", b.dataset.view === name);
+          b.classList.toggle("active", b.dataset.view === tab);
         });
         document.getElementById("viewTitle").textContent = t(VIEW_TITLES[name]);
-        document.body.classList.remove("side-open");
+        window.scrollTo(0, 0);
         if (location.hash.slice(1) !== name) history.replaceState(null, "", "#" + name);
       }
 
@@ -319,23 +338,9 @@
           showView(b.dataset.view || b.dataset.goto);
         });
       });
-      document.getElementById("menuBtn").addEventListener("click", function () {
-        document.body.classList.toggle("side-open");
-      });
-      document.getElementById("sideBackdrop").addEventListener("click", function () {
-        document.body.classList.remove("side-open");
-      });
       window.addEventListener("hashchange", function () {
         showView(location.hash.slice(1));
       });
-
-      function renderClock() {
-        const locale = currentLang === "ar" ? "ar-EG-u-nu-latn" : "en-GB";
-        const now = new Date();
-        document.getElementById("clock").textContent =
-          now.toLocaleDateString(locale, { weekday: "short", day: "numeric", month: "short", year: "numeric" }) +
-          "   " + now.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" });
-      }
 
       let liveConnected = false;
       function renderStatus() {
@@ -343,7 +348,29 @@
         pill.classList.toggle("off", !liveConnected);
         document.getElementById("statusText").textContent = t(liveConnected ? "systemOnline" : "systemOffline");
         document.getElementById("liveDot").classList.toggle("off", !liveConnected);
+        renderBanner();
       }
+
+      // Big banner at the top of the home page: is the site safe right now? One glance, no numbers to read.
+      function openAlertCount() {
+        return latestAlerts.filter(function (a) { return !a.acknowledged; }).length;
+      }
+
+      function renderBanner() {
+        const banner = document.getElementById("siteBanner");
+        const open = openAlertCount();
+        const state = !liveConnected ? "offline" : open > 0 ? "danger" : "safe";
+        banner.className = "site-banner " + state;
+        document.getElementById("siteBannerTitle").textContent =
+          state === "offline" ? t("systemOffline") : state === "danger" ? t("openViolations") + ": " + open : t("siteSafe");
+        document.getElementById("siteBannerSub").textContent = state === "danger" ? t("tapToView") : "";
+        const badge = document.getElementById("navAlertBadge");
+        badge.textContent = open;
+        badge.hidden = !open;
+      }
+      document.getElementById("siteBanner").addEventListener("click", function () {
+        if (openAlertCount() > 0) showView("alerts");
+      });
 
       function renderUser() {
         if (!session) return;
@@ -465,7 +492,6 @@
       const input = document.getElementById("imageInput");
       const preview = document.getElementById("preview");
       const status = document.getElementById("status");
-      const tbody = document.getElementById("alertsBody");
       const modelNotice = document.getElementById("modelNotice");
 
       let lastResult = null;
@@ -576,16 +602,9 @@
         return img;
       }
 
-      async function showAlertFrame(cell, snapshotUrl) {
-        try {
-          cell.appendChild(await frameImg(snapshotUrl, "alert-frame", 160));
-        } catch (e) {
-          cell.textContent = "-";
-        }
-      }
-
       let newAlertIds = new Set();
       let latestAlerts = [];
+      const liveAlerts = new Map(); // alert_id -> alert shown from the WebSocket, until GET /alerts returns it
       let cameraList = [];
       let selectedCamera = null;
       let liveSnapshot = null;
@@ -601,9 +620,6 @@
         document.getElementById("statViolations").textContent = pad2(stats.violations);
         document.getElementById("statCompliance").textContent =
           stats.safety_index === null ? "-" : Math.round(stats.safety_index * 100) + "%";
-        const badge = document.getElementById("navAlertBadge");
-        badge.textContent = stats.active_alerts;
-        badge.hidden = !stats.active_alerts;
       }
 
       function renderCameras() {
@@ -623,9 +639,10 @@
             `<span>${c.location || t("lastSeen") + ": " + seen}</span></div>` +
             `<span class="cam-status ${c.online ? "on" : ""}">${t(c.online ? "cameraOnline" : "cameraIdle")}</span>`;
           item.addEventListener("click", function () {
-            selectedCamera = selectedCamera === c.id ? null : c.id;
+            selectedCamera = c.id;
             renderCameras();
             renderLive();
+            showView("overview");
           });
           list.appendChild(item);
           if (c.last_snapshot_url && hasPermission("view_alerts")) {
@@ -638,13 +655,61 @@
         });
       }
 
+      // Live annotated video from the camera pipeline. While frames keep coming the panel shows the video;
+      // after LIVE_STALE_MS without a frame it falls back to the latest violation frame.
+      const LIVE_STALE_MS = 3000;
+      let liveVideo = null, liveVideoImg = null, liveVideoAt = 0;
+
+      function liveCamera() {
+        if (selectedCamera !== null) return selectedCamera;
+        const online = cameraList.find(function (c) { return c.online; });
+        return online ? online.id : "cam1";
+      }
+
+      function liveVideoActive() {
+        return liveVideoAt > 0 && Date.now() - liveVideoAt < LIVE_STALE_MS;
+      }
+
+      function showLiveVideoFrame(url) {
+        const frame = document.getElementById("liveFrame");
+        const wasActive = liveVideoActive();
+        if (!liveVideoImg || !frame.contains(liveVideoImg)) {
+          liveVideoImg = document.createElement("img");
+          liveVideoImg.className = "live-img live-video";
+          liveVideoImg.alt = t("liveVideo");
+          frame.innerHTML = "";
+          frame.appendChild(liveVideoImg);
+        }
+        liveVideoImg.src = url;
+        liveVideoAt = Date.now();
+        if (!wasActive) renderLive();
+      }
+
+      setInterval(function () {
+        if (liveVideoAt > 0 && !liveVideoActive()) {
+          liveVideoAt = 0;
+          liveVideoImg = null;
+          liveSnapshot = null;
+          renderLive();
+        }
+      }, 1000);
+
       async function renderLive() {
         if (!hasPermission("view_alerts")) return;
         const frame = document.getElementById("liveFrame");
         const caption = document.getElementById("liveCaption");
+        if (liveVideo) liveVideo.setCamera(liveCamera());
         let alert = latestAlerts.find(function (a) {
           return a.snapshot_url && (selectedCamera === null || a.camera_id === selectedCamera);
         });
+        if (liveVideoActive()) {
+          document.getElementById("liveTitle").textContent = cameraName(liveCamera()) + " · " + t("liveVideo");
+          caption.innerHTML = alert && alert.violation
+            ? `${t("latestFrame")}: <span class="chip ${alert.severity}">${t(alert.severity)}</span> ` +
+              `${t(alert.violation)} · ${tsTime(alert.ts)}`
+            : "";
+          return;
+        }
         if (!alert && selectedCamera !== null) {
           const cam = cameraList.find(function (c) { return c.id === selectedCamera; });
           if (cam && cam.last_snapshot_url) alert = { snapshot_url: cam.last_snapshot_url, camera_id: cam.id };
@@ -672,61 +737,48 @@
         }
       }
       document.getElementById("liveExpand").addEventListener("click", function () {
+        if (liveVideoActive()) {
+          const box = document.getElementById("liveFrame");
+          if (box.requestFullscreen) return box.requestFullscreen();
+        }
         const img = document.querySelector("#liveFrame img");
         if (img) openFrame(img.src);
       });
 
-      function ackControl(a) {
-        if (a.acknowledged) return `<span class="ack-done" title="${t("acknowledged")}">✓ ${t("acknowledged")}</span>`;
-        return `<button class="ack-btn" data-ack="${a.alert_id}" title="${t("ack")}" aria-label="${t("ack")}">` +
-               `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.5 2.5 5-5.5"/></svg></button>`;
+      function alertCard(a, withDate) {
+        const card = document.createElement("div");
+        card.className = "alert-card " + a.severity + (a.acknowledged ? " seen" : "") +
+          (newAlertIds.has(a.alert_id) ? " alert-new" : "");
+        card.innerHTML =
+          `<div class="ac-thumb"></div>` +
+          `<div class="ac-text"><span class="chip ${a.severity}">${t(a.severity)}</span>` +
+          `<b>${t(a.violation)}</b><span>${cameraName(a.camera_id)} · ${withDate ? tsDateTime(a.ts) : tsTime(a.ts)}` +
+          `${a.end_ts ? "" : " · " + t("ongoing")}</span></div>` +
+          `<div class="ac-ack">${a.acknowledged ? `<span class="ack-done" title="${t("acknowledged")}">✓</span>` :
+            `<button class="ack-big" data-ack="${a.alert_id}" title="${t("ack")}">✓ ${t("ackShort")}</button>`}</div>`;
+        if (a.snapshot_url) {
+          frameImg(a.snapshot_url, "", 160).then(function (img) {
+            card.querySelector(".ac-thumb").appendChild(img);
+          }).catch(function () {});
+        }
+        return card;
       }
 
-      function renderAlertCards() {
-        const box = document.getElementById("alertCards");
+      function fillAlertCards(box, alerts, withDate) {
         box.innerHTML = "";
-        if (latestAlerts.length === 0) {
+        if (alerts.length === 0) {
           box.innerHTML = `<p class="muted-text">${t("noAlerts")}</p>`;
           return;
         }
-        latestAlerts.slice(0, 4).forEach(function (a) {
-          const card = document.createElement("div");
-          card.className = "alert-card " + a.severity + (a.acknowledged ? " seen" : "") +
-            (newAlertIds.has(a.alert_id) ? " alert-new" : "");
-          card.innerHTML =
-            `<div class="ac-thumb"></div>` +
-            `<div class="ac-text"><span class="chip ${a.severity}">${t(a.severity)}</span>` +
-            `<b>${t(a.violation)}</b><span>${cameraName(a.camera_id)} · ${tsTime(a.ts)}` +
-            `${a.end_ts ? "" : " · " + t("ongoing")}</span></div>` +
-            `<div class="ac-ack">${ackControl(a).replace(/✓ .*<\/span>/, "✓</span>")}</div>`;
-          box.appendChild(card);
-          if (a.snapshot_url) {
-            frameImg(a.snapshot_url, "", 160).then(function (img) {
-              card.querySelector(".ac-thumb").appendChild(img);
-            }).catch(function () {});
-          }
-        });
+        alerts.forEach(function (a) { box.appendChild(alertCard(a, withDate)); });
+      }
+
+      function renderAlertCards() {
+        fillAlertCards(document.getElementById("alertCards"), latestAlerts.slice(0, 4), false);
       }
 
       function renderAlertTable() {
-        tbody.innerHTML = "";
-        if (latestAlerts.length === 0) {
-          tbody.innerHTML = `<tr><td colspan="6" class="empty">${t("noAlerts")}</td></tr>`;
-        }
-        latestAlerts.forEach(function (a) {
-          const row = document.createElement("tr");
-          if (newAlertIds.has(a.alert_id)) row.className = "alert-new";
-          if (a.acknowledged) row.classList.add("seen");
-          row.innerHTML =
-            `<td>${tsDateTime(a.ts)}${a.end_ts ? "" : ` <span class="chip ongoing">${t("ongoing")}</span>`}</td>` +
-            `<td>${cameraName(a.camera_id)}</td>` +
-            `<td>${t(a.violation)}</td>` +
-            `<td><span class="chip ${a.severity}">${t(a.severity)}</span></td>` +
-            `<td class="frame-cell">${a.snapshot_url ? "" : "-"}</td>` +
-            `<td>${ackControl(a)}</td>`;
-          tbody.appendChild(row);
-          if (a.snapshot_url) showAlertFrame(row.children[4], a.snapshot_url);
-        });
+        fillAlertCards(document.getElementById("alertsList"), latestAlerts, true);
       }
 
       document.addEventListener("click", async function (e) {
@@ -752,15 +804,44 @@
             renderCameras();
           }
           if (hasPermission("view_alerts")) {
-            latestAlerts = await getAlerts();
+            const fetched = await getAlerts();
+            // Keep live alerts this (possibly older) response does not have yet, so they don't disappear.
+            liveAlerts.forEach(function (a, id) {
+              if (fetched.some(function (f) { return f.alert_id === id; })) liveAlerts.delete(id);
+            });
+            latestAlerts = Array.from(liveAlerts.values()).concat(fetched).slice(0, 50);
             renderAlertCards();
             renderAlertTable();
             renderLive();
+            renderBanner();
           }
         } catch (e) {
           if (e.status === 401) return logout();
           status.textContent = t("apiError");
         }
+      }
+
+      // Show a live violation (or its end) at once from the WebSocket message itself, without waiting for
+      // refreshAll(): the message already carries what the alert cards, table and live frame need.
+      // refreshAll() still runs afterwards (throttled) to update KPIs, charts and reports.
+      function showLiveMessage(msg) {
+        if (!hasPermission("view_alerts")) return;
+        if (msg.type === "violation") {
+          if (latestAlerts.some(function (a) { return a.alert_id === msg.alert_id; })) return;
+          const alert = Object.assign({ acknowledged: false, end_ts: null }, msg);
+          liveAlerts.set(msg.alert_id, alert);
+          latestAlerts = [alert].concat(latestAlerts).slice(0, 50);
+        } else if (msg.type === "event_end") {
+          const a = latestAlerts.find(function (x) { return x.event_id === msg.event_id; });
+          if (!a || a.end_ts) return;
+          a.end_ts = msg.ts;
+        } else {
+          return;
+        }
+        renderAlertCards();
+        renderAlertTable();
+        renderLive();
+        renderBanner();
       }
 
       // One refresh at a time: live events (WebSocket) can arrive many times per second while the camera runs.
@@ -784,9 +865,23 @@
         }, delay);
       }
 
+      function renderThemeRow() {
+        document.getElementById("themeRow").setAttribute("aria-checked",
+          String(document.documentElement.dataset.theme === "dark"));
+      }
+
+      document.getElementById("themeRow").addEventListener("click", function () {
+        const theme = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+        document.documentElement.dataset.theme = theme;
+        try { localStorage.setItem("theme", theme); } catch (e) {}
+        renderThemeRow();
+        setChartTheme();
+        renderCharts();
+      });
+
       function renderTexts() {
         document.getElementById("viewTitle").textContent = t(VIEW_TITLES[currentView]);
-        renderClock();
+        renderThemeRow();
         renderStatus();
         renderUser();
       }
@@ -810,13 +905,14 @@
       renderUsers();
       refreshAll();
       loadBiReport();
-      setInterval(renderClock, 30000);
       setInterval(function () { if (!document.hidden) refreshAll(); }, 30000);
       document.addEventListener("visibilitychange", function () { if (!document.hidden) refreshAll(); });
 
       if (hasPermission("view_alerts")) {
+        liveVideo = connectLiveVideo(liveCamera(), showLiveVideoFrame, logout);
         connectAlerts(function (msg) {
           if (msg.type === "violation") newAlertIds.add(msg.alert_id);
+          showLiveMessage(msg);
           refreshAll();
           setTimeout(function () {
             newAlertIds = new Set();

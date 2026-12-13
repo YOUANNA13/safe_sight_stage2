@@ -7,12 +7,18 @@ const CHART_COLORS = {
   muted: "#94a3b8",
   grid: "rgba(148, 163, 184, 0.14)",
 };
+
+// Axis text and grid lines follow the dashboard's light or dark theme.
+function setChartTheme() {
+  const dark = document.documentElement.dataset.theme === "dark";
+  CHART_COLORS.muted = dark ? "#94a3b8" : "#64748b";
+  CHART_COLORS.grid = dark ? "rgba(148, 163, 184, 0.14)" : "rgba(100, 116, 139, 0.16)";
+  if (typeof Chart !== "undefined") Chart.defaults.color = CHART_COLORS.muted;
+}
 const TYPE_COLORS = { no_helmet: CHART_COLORS.blue, no_vest: CHART_COLORS.orange, no_helmet_no_vest: CHART_COLORS.red,
                       chain_open: CHART_COLORS.purple };
-if (typeof Chart !== "undefined") {
-  Chart.defaults.color = CHART_COLORS.muted;
-  Chart.defaults.font.family = "Segoe UI, Tahoma, Arial";
-}
+if (typeof Chart !== "undefined") Chart.defaults.font.family = "Segoe UI, Tahoma, Arial";
+setChartTheme();
 
 const charts = {};
 let chartDays = 7;
