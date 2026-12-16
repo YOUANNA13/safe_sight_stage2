@@ -81,7 +81,7 @@ Camera → Live pipeline (Model Team) ──POST /api/ingest/events──▶ Bac
 Authentication *(added)*: if the backend has `SAFESIGHT_INGEST_KEY` set, send it as the header `X-API-Key`. Without it the backend accepts ingest only from the same computer.
 
 ### `POST /api/ingest/events`
-Sent by the live pipeline when a violation starts, and again when it ends.
+Sent by the live pipeline when a violation starts, when more equipment is found missing on the same person, and when it ends.
 ```json
 {
   "event_id": "8f1c…",
@@ -95,10 +95,13 @@ Sent by the live pipeline when a violation starts, and again when it ends.
   "snapshot_jpeg_base64": "…"
 }
 ```
-`state` is `start` or `end`. Response: `201 {"event_id": "…", "alert_id": "…"}`.
+`state` is `start`, `update` *(added)* or `end`. Response: `201 {"event_id": "…", "alert_id": "…"}`.
 - For `end`, only `event_id`, `camera_id`, `violation`, `state` and `ts` matter.
+- *(added)* `update` changes an open event instead of making a new alert: same `event_id`, the new `violation` (e.g. `no_helmet` → `no_helmet_no_vest`), and optionally a new `confidence`, `bbox` and `snapshot_jpeg_base64`. The start time and the alert stay the same; daily counts and the PDF incident follow the new violation. `404` if the `event_id` is unknown.
 - If `event_id` is left out on a start, the backend makes one and returns it.
 - Re-sending the same start (same `event_id`) returns the same ids; no duplicate alert.
+
+How `dashboard_link.py` uses it *(changed)*: **one event per person while they are in view.** `start` when a tracked person shows `no_helmet` / `no_vest` in 6 of the last 10 frames; `update` when the same person is also found without the other item; `end` once the person has not been seen for 3 s (`LEAVE_AFTER`). Before, an event ended 5 s after the violation was last seen, so one person could get several alerts, and a missing vest found after a missing helmet stayed a separate alert. A person who leaves and comes back, or whom the tracker gives a new id, gets a new event.
 
 ### `POST /api/ingest/tracks` *(added)*
 Compliance needs to know how many people were seen, not only the ones in violation. Every few seconds the pipeline sends the ByteTrack ids it currently sees:
@@ -130,7 +133,7 @@ The first message from the dashboard must be `{"token": "<login token>"}`; the b
   "snapshot_url": "/api/snapshots/events/8f1c….jpg"
 }
 ```
-Other message types: `{"type": "event_end", "event_id": "…", "ts": "…"}`, `{"type": "stats", "camera_id": "…", "ts": "…"}` (counters changed, refresh) and *(added)* `{"type": "ack", "alert_id": "…"}`.
+Other message types: `{"type": "event_end", "event_id": "…", "ts": "…"}`, `{"type": "stats", "camera_id": "…", "ts": "…"}` (counters changed, refresh) *(added)* `{"type": "ack", "alert_id": "…"}` and *(added)* `{"type": "violation_update", …}`: the same fields as `violation`, sent when an open event's violation changed (update that alert in place; do not add a new one).
 
 ## Backend → Dashboard live video (WebSocket `/ws/live`) *(added)*
 

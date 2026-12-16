@@ -5,9 +5,12 @@ camera_yolo.py calls DashboardLink.update(result, frame) after every YOLO frame.
 This module decides when a person is in violation and sends it to the dashboard API:
 
   POST /api/ingest/tracks  every 3 s: person track ids in view (people count, camera online)
-  POST /api/ingest/events  state "start" when a tracked person shows no_helmet / no_vest
+  POST /api/ingest/events  one event per person while they are in view:
+                           state "start" when a tracked person shows no_helmet / no_vest
                            in 6 of the last 10 frames (with a snapshot),
-                           state "end" after 5 s without it
+                           state "update" when more equipment is found missing on the same
+                           person (no_helmet -> no_helmet_no_vest, with a new snapshot),
+                           state "end" when the person has left the camera (3 s unseen)
 
 All HTTP calls run in a background thread, so a slow or stopped dashboard never
 slows the camera. If the dashboard is not running, the camera keeps working and
@@ -39,7 +42,7 @@ LIVE_QUALITY = int(os.environ.get("SAFESIGHT_LIVE_QUALITY", "70"))  # JPEG quali
 VIOLATION_CLASSES = ("no_helmet", "no_vest")
 WINDOW = 10          # frames of history per person
 START_HITS = 6       # violation in >= 6 of the last 10 frames -> event start
-END_AFTER = 5.0      # seconds without the violation -> event end
+LEAVE_AFTER = 3.0    # seconds the person is not seen -> they left, event end
 TRACKS_EVERY = 3.0   # seconds between /ingest/tracks posts
 
 
@@ -160,7 +163,7 @@ class DashboardLink:
 
         self.history = {}       # track id -> deque of sets of violation classes per frame
         self.last_seen = {}     # track id -> time last seen
-        self.open_events = {}   # track id -> {"event_id", "violation", "last_hit"}
+        self.open_events = {}   # track id -> {"event_id", "violation", "missing", "last_seen"}
         self.next_tracks = 0.0
         self.people = 0
         self.sent_events = 0
@@ -252,24 +255,33 @@ class DashboardLink:
             h = self.history[tid]
             missing = {v for v in VIOLATION_CLASSES if sum(v in s for s in h) >= START_HITS}
             ev = self.open_events.get(tid)
-            if missing and ev is None:
-                conf, box = best.get(tid, (0.5, persons[tid]))
-                name = event_name(missing)
-                event_id = str(uuid.uuid4())
-                self._send("/api/ingest/events", {
-                    "event_id": event_id, "camera_id": self.camera_id, "track_id": tid,
-                    "violation": name, "state": "start", "ts": now_iso(),
+            if ev is not None:
+                ev["last_seen"] = now
+            if not missing or (ev is not None and missing <= ev["missing"]):
+                continue
+            conf, box = best.get(tid, (0.5, persons[tid]))
+            body = {"camera_id": self.camera_id, "track_id": tid, "ts": now_iso(),
                     "confidence": round(conf, 2), "bbox": [round(x, 1) for x in box],
-                    "snapshot_jpeg_base64": snapshot_b64(frame, box)})
-                self.open_events[tid] = {"event_id": event_id, "violation": name, "last_hit": now}
+                    "snapshot_jpeg_base64": snapshot_b64(frame, box)}
+            if ev is None:
+                # First violation of this person: one alert, kept until they leave.
+                name = event_name(missing)
+                ev = {"event_id": str(uuid.uuid4()), "violation": name, "missing": set(missing), "last_seen": now}
+                self.open_events[tid] = ev
+                self._send("/api/ingest/events", dict(body, event_id=ev["event_id"], violation=name, state="start"))
                 self.sent_events += 1
                 print(f"[VIOLATION] {name} | person {tid} | {conf:.2f} -> dashboard")
-            elif ev is not None and seen_now[tid]:
-                ev["last_hit"] = now
+            else:
+                # Same person, more missing equipment: update that alert instead of sending a second one.
+                ev["missing"] |= missing
+                ev["violation"] = event_name(ev["missing"])
+                self._send("/api/ingest/events", dict(body, event_id=ev["event_id"], violation=ev["violation"],
+                                                      state="update"))
+                print(f"[VIOLATION] updated to {ev['violation']} | person {tid} | {conf:.2f} -> dashboard")
 
         for tid in list(self.open_events):
             ev = self.open_events[tid]
-            if now - ev["last_hit"] >= END_AFTER:
+            if now - ev["last_seen"] >= LEAVE_AFTER:
                 self._end(tid, ev)
                 del self.open_events[tid]
 

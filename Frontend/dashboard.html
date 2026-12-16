@@ -831,6 +831,13 @@
           const alert = Object.assign({ acknowledged: false, end_ts: null }, msg);
           liveAlerts.set(msg.alert_id, alert);
           latestAlerts = [alert].concat(latestAlerts).slice(0, 50);
+        } else if (msg.type === "violation_update") {
+          // Same person, more missing equipment: change the alert already shown instead of adding one.
+          const a = latestAlerts.find(function (x) { return x.alert_id === msg.alert_id; });
+          if (!a) return;
+          ["violation", "severity", "bbox", "snapshot_url"].forEach(function (k) {
+            if (msg[k] !== undefined) a[k] = msg[k];
+          });
         } else if (msg.type === "event_end") {
           const a = latestAlerts.find(function (x) { return x.event_id === msg.event_id; });
           if (!a || a.end_ts) return;
@@ -911,7 +918,7 @@
       if (hasPermission("view_alerts")) {
         liveVideo = connectLiveVideo(liveCamera(), showLiveVideoFrame, logout);
         connectAlerts(function (msg) {
-          if (msg.type === "violation") newAlertIds.add(msg.alert_id);
+          if (msg.type === "violation" || msg.type === "violation_update") newAlertIds.add(msg.alert_id);
           showLiveMessage(msg);
           refreshAll();
           setTimeout(function () {

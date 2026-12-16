@@ -61,6 +61,7 @@ Ingest endpoints are for programs, not users. With `SAFESIGHT_INGEST_KEY` set th
 2. Send `{"token": "<token from /api/auth/login>"}` first (browsers cannot set headers on a WebSocket, and a token in the URL would end up in logs)
 3. The server answers `{"type": "ready"}`, then sends:
    - `{"type": "violation", alert_id, event_id, camera_id, track_id, violation, severity, ts, bbox, snapshot_url}`
+   - `{"type": "violation_update", ...same fields as violation}` when the same person is found missing more equipment: update that alert, do not add one *(addition)*
    - `{"type": "event_end", event_id, ts}`
    - `{"type": "stats", camera_id, ts}` when new people were seen (refresh the counters)
    - `{"type": "ack", alert_id}` when someone acknowledged an alert *(addition)*

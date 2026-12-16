@@ -149,6 +149,25 @@ class Reports:
         self._save_snapshot(image, detections, self.snapshot_dir / snapshot)
         return incident_id
 
+    def update_incident(self, incident_id: int, image: Image.Image, detections: list[dict]) -> None:
+        """Replace an incident's violations and picture (a live event that found more missing equipment)."""
+        violations = [d for d in detections if d.get("severity")]
+        if not violations:
+            return
+        severity = min((d["severity"] for d in violations), key=lambda s: SEVERITY_RANK.get(s, 9))
+        with self.connect() as conn:
+            row = conn.execute("SELECT snapshot FROM incidents WHERE id = ?", (incident_id,)).fetchone()
+            if row is None:
+                return
+            conn.execute("UPDATE incidents SET severity = ?, violations = ? WHERE id = ?",
+                         (severity, len(violations), incident_id))
+            conn.execute("DELETE FROM incident_items WHERE incident_id = ?", (incident_id,))
+            conn.executemany(
+                "INSERT INTO incident_items (incident_id, label, severity, confidence) VALUES (?, ?, ?, ?)",
+                [(incident_id, d["label"], d["severity"], d["confidence"]) for d in violations],
+            )
+        self._save_snapshot(image, detections, self.snapshot_dir / row[0])
+
     def _save_snapshot(self, image: Image.Image, detections: list[dict], path: Path) -> None:
         img = image.convert("RGB").copy()
         img.thumbnail((1280, 1280))

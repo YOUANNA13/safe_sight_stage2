@@ -7,6 +7,7 @@ import io
 import json
 import os
 import sqlite3
+import time
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Literal
@@ -214,7 +215,7 @@ class IngestEvent(BaseModel):
     camera_id: str
     track_id: int | None = None
     violation: str
-    state: Literal["start", "end"] = "start"
+    state: Literal["start", "update", "end"] = "start"
     ts: str
     confidence: float | None = None
     bbox: list[float] | None = Field(default=None, min_length=4, max_length=4)
@@ -269,6 +270,37 @@ def _store_event(body: "IngestEvent", ts: str, cam: str):
     return event_id, alert_id, row
 
 
+def _update_event(body: "IngestEvent", ts: str, cam: str):
+    """Same person, more missing equipment: change the open event's violation (and picture) instead of adding one."""
+    with db() as conn:
+        old = conn.execute("SELECT id, start_ts, snapshot_path, incident_id FROM events WHERE id = ?",
+                           (body.event_id,)).fetchone()
+    if old is None:
+        return None
+
+    snapshot_path = old["snapshot_path"]
+    if body.snapshot_jpeg_base64:
+        image = decode_snapshot(body.snapshot_jpeg_base64)
+        # A new file name, so browsers that cached the old picture load the new one.
+        snapshot_path = f"events/{old['id']}-{int(time.time() * 1000)}.jpg"
+        image.save(SNAPSHOT_DIR / snapshot_path, quality=88)
+        if old["snapshot_path"] and old["snapshot_path"] != snapshot_path:
+            (SNAPSHOT_DIR / old["snapshot_path"]).unlink(missing_ok=True)
+        if old["incident_id"]:
+            det = {"label": body.violation, "confidence": body.confidence or 0.0,
+                   "box": body.bbox or [0, 0, 0, 0], "severity": live.SEVERITY[body.violation]}
+            reports.update_incident(old["incident_id"], image, [det])
+
+    with db() as conn:
+        conn.execute("UPDATE events SET violation = ?, confidence = COALESCE(?, confidence), "
+                     "bbox = COALESCE(?, bbox), snapshot_path = ? WHERE id = ?",
+                     (body.violation, body.confidence, json.dumps(body.bbox) if body.bbox else None,
+                      snapshot_path, old["id"]))
+        live.ensure_camera(conn, cam, ts)
+        live.refresh_daily(conn, live.local_date(old["start_ts"]), cam)
+        return conn.execute(live.ALERT_SELECT + " WHERE e.id = ?", (old["id"],)).fetchone()
+
+
 @api.post("/ingest/events", status_code=201, dependencies=[Depends(require_ingest)])
 async def ingest_event(body: IngestEvent):
     try:
@@ -288,6 +320,16 @@ async def ingest_event(body: IngestEvent):
 
     if body.violation not in live.SEVERITY:
         raise HTTPException(status_code=400, detail=f"violation must be one of {', '.join(live.CONTRACT_VIOLATIONS)}")
+
+    if body.state == "update":
+        if not body.event_id:
+            raise HTTPException(status_code=400, detail="event_id is required when state is update")
+        row = await run_in_threadpool(_update_event, body, ts, cam)
+        if row is None:
+            raise HTTPException(status_code=404, detail="No event with this event_id")
+        await hub.broadcast(dict(live.ws_violation(row), type="violation_update"))
+        return {"event_id": row["event_id"], "alert_id": row["alert_id"]}
+
     event_id, alert_id, row = await run_in_threadpool(_store_event, body, ts, cam)
     if row is None:
         return {"event_id": event_id, "alert_id": alert_id}

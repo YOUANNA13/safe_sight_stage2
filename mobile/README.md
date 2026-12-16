@@ -42,7 +42,8 @@ the server answers `{"type": "ready"}`. Then you receive:
 | `type` | Meaning | What to do |
 |---|---|---|
 | `violation` | New violation: `alert_id`, `camera_id`, `track_id`, `violation`, `severity`, `ts`, `bbox`, `snapshot_url` | Show it at once (notification / top of the list). Snapshot: `GET <host><snapshot_url>` with the token |
-| `event_end` | The violation stopped | Mark it ended |
+| `violation_update` | Same person, more missing equipment (e.g. `no_helmet` → `no_helmet_no_vest`); same fields as `violation` | Update that alert (by `alert_id`); do not add a new one |
+| `event_end` | The person left the camera | Mark it ended |
 | `stats` | Counters changed | Refresh the numbers (debounce: at most once every few seconds) |
 | `ack` | Someone acknowledged an alert | Update that alert |
 
