@@ -117,6 +117,30 @@ def readable_password() -> str:
     return f"{secrets.choice(WORDS)}-{secrets.choice(WORDS)}-{secrets.randbelow(900000) + 100000}"
 
 
+def read_seed_users(path: Path) -> list[dict]:
+    """The accounts from seed_users.json or the SAFESIGHT_SEED_USERS setting on the host.
+
+    That setting is typed by hand in a web form, so small slips are forgiven: one account without the [ ], and text
+    pasted after the list. Real mistakes stop the server with a message that says where; passwords are never printed."""
+    text = path.read_text(encoding="utf-8-sig").strip()
+    try:
+        users, end = json.JSONDecoder().raw_decode(text)
+    except json.JSONDecodeError as e:
+        raise ValueError(f"{path.name}: the accounts are not valid JSON (line {e.lineno}, column {e.colno}: {e.msg}). "
+                         'Expected: [{"email": ..., "password": ..., "name": ..., "role": ...}]') from None
+    if text[end:].strip():
+        print(f"{path.name}: ignored {len(text) - end} characters after the accounts list")
+    if isinstance(users, dict):
+        users = [users]
+    if not isinstance(users, list) or not all(isinstance(u, dict) for u in users):
+        raise ValueError(f"{path.name}: the accounts must be a list of objects")
+    for u in users:
+        missing = [k for k in ("email", "password", "name", "role") if not u.get(k)]
+        if missing:
+            raise ValueError(f"{path.name}: account {u.get('email', '?')!r} is missing {', '.join(missing)}")
+    return users
+
+
 def add_columns(conn: sqlite3.Connection, table: str, columns: dict[str, str]) -> None:
     existing = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
     for name, kind in columns.items():
@@ -200,7 +224,7 @@ class Auth:
 
     def _sync_users(self, conn: sqlite3.Connection, seed_file: Path, default_company: int) -> None:
         wanted = {}
-        for u in json.loads(seed_file.read_text(encoding="utf-8")):
+        for u in read_seed_users(seed_file):
             if u["role"] not in STAFF_ROLES:
                 raise ValueError(f"{seed_file.name}: unknown role {u['role']!r} for {u['email']}")
             wanted[u["email"].strip().lower()] = u
@@ -317,16 +341,17 @@ class Auth:
 
     # ---------------- passwords ----------------
 
-    def create_reset_token(self, email: str) -> str | None:
+    def create_reset_token(self, email: str) -> tuple[str, str] | None:
+        """A one-time reset token and the account's name, or None for an unknown or turned-off account."""
         with self.connect() as conn:
-            row = conn.execute("SELECT id FROM users WHERE email = ? AND disabled = 0", (email.strip().lower(),)).fetchone()
+            row = conn.execute("SELECT id, name FROM users WHERE email = ? AND disabled = 0", (email.strip().lower(),)).fetchone()
             if row is None:
                 return None
             token = secrets.token_urlsafe(32)
             conn.execute("DELETE FROM reset_tokens WHERE user_id = ? OR expires_at < ?", (row["id"], int(time.time())))
             conn.execute("INSERT INTO reset_tokens (token_hash, user_id, expires_at) VALUES (?, ?, ?)",
                          (digest(token), row["id"], int(time.time()) + RESET_TOKEN_SECONDS))
-        return token
+        return token, row["name"]
 
     def reset_password(self, token: str, new_password: str) -> None:
         with self.connect() as conn:

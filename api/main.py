@@ -14,7 +14,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Literal
 
-from fastapi import (APIRouter, Depends, FastAPI, File, Form, Header, HTTPException, Query, Request, Response,
+from fastapi import (APIRouter, BackgroundTasks, Depends, FastAPI, File, Form, Header, HTTPException, Query, Request, Response,
                      UploadFile, WebSocket, WebSocketDisconnect)
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
@@ -23,8 +23,8 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel, Field
 
-from api import company_api, demo, live, tenancy
-from api.auth import Auth, RateLimiter, has_permission, user_payload
+from api import company_api, demo, live, mailer, tenancy
+from api.auth import RESET_TOKEN_SECONDS, Auth, RateLimiter, has_permission, read_seed_users, user_payload
 from api.live_video import LiveVideo
 from api.reports import Reports
 from api.translator import Translator
@@ -40,11 +40,13 @@ EXAMPLE_FILE = ROOT / "api" / "seed_users.example.json"
 if SEED_FILE.exists() and EXAMPLE_FILE.exists():
     # The example passwords are public on GitHub. They must never open a real server.
     _public = {u["password"] for u in json.loads(EXAMPLE_FILE.read_text(encoding="utf-8"))}
-    if any(u["password"] in _public for u in json.loads(SEED_FILE.read_text(encoding="utf-8"))):
+    if any(u["password"] in _public for u in read_seed_users(SEED_FILE)):
         print("WARNING: an account uses a password from seed_users.example.json, which is public. Change it now.")
 SERVE_FRONTEND = os.environ.get("SAFESIGHT_SERVE_FRONTEND", "0") == "1"
 CAMERAS = int(os.environ.get("SAFESIGHT_CAMERAS", 1))
-FRONTEND_URL = os.environ.get("SAFESIGHT_FRONTEND_URL", "http://127.0.0.1:8000")
+# For links in e-mails. Never taken from the request, whose Host header a stranger can choose. Render sets the second one.
+FRONTEND_URL = (os.environ.get("SAFESIGHT_FRONTEND_URL") or os.environ.get("RENDER_EXTERNAL_URL")
+                or "http://127.0.0.1:8000").rstrip("/")
 BI_REPORT = Path(os.environ.get("SAFESIGHT_BI_REPORT", ROOT / "powerbi" / "AI_SafeSight_CHV.pdf"))
 INGEST_KEY = os.environ.get("SAFESIGHT_INGEST_KEY", "")
 # The company that data from before companies existed, SAFESIGHT_INGEST_KEY and the seed accounts belong to.
@@ -283,14 +285,28 @@ def change_password(body: ChangePasswordBody, user=Depends(auth.current_user()))
     return auth.change_password(user, body.current_password, body.new_password)
 
 
+_last_reset_mail: dict[str, float] = {}
+
+
 @api.post("/auth/forgot-password")
-def forgot_password(body: ForgotBody, request: Request):
+def forgot_password(body: ForgotBody, request: Request, background: BackgroundTasks):
+    # The same answer whether or not the address has an account, and the e-mail goes out in the background,
+    # so the page does not tell anyone which addresses exist.
     reset_limit.check(address(request))
     reset_limit.hit(address(request))
-    token = auth.create_reset_token(body.email)
-    if token:
-        # No email service is connected: the person who runs the server passes the link on.
-        print(f"[password reset] {body.email}: {FRONTEND_URL}/reset-password?token={token}")
+    email = body.email.strip().lower()
+    send = mailer.enabled() and not email.endswith(".test")  # .test = demo accounts, which have no mailbox
+    if send and time.time() - _last_reset_mail.get(email, 0) < 120:  # at most one e-mail per address every 2 minutes
+        return {"ok": True}
+    found = auth.create_reset_token(email)
+    if found:
+        token, name = found
+        link = f"{FRONTEND_URL}/reset-password?token={token}"
+        if send:
+            _last_reset_mail[email] = time.time()
+            background.add_task(mailer.send_password_reset, email, name, link, RESET_TOKEN_SECONDS // 60)
+        else:  # the person who runs the server passes the link on
+            print(f"[password reset] {email}: {link}")
     return {"ok": True}
 
 

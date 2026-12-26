@@ -2,15 +2,38 @@ services:
   - type: web
     name: ai-safesight
     runtime: docker
-    plan: free
-    branch: feat/training
+    plan: starter
+    branch: rodinamohamed
+    # A push never changes the live site by itself: deploy by hand from the Render dashboard.
+    autoDeployTrigger: 'off'
     dockerfilePath: ./deploy/render/Dockerfile
     dockerContext: .
     healthCheckPath: /api/health
+    # The same disk as the first version, which keeps its files in /app/data. This version only uses /app/data/v2
+    # (SAFESIGHT_DB and SAFESIGHT_SNAPSHOTS in the Dockerfile), so going back finds the old data as it was.
+    disk:
+      name: safesight-data
+      mountPath: /app/data
+      sizeGB: 1
     envVars:
       - key: SAFESIGHT_SEED_USERS
         sync: false
+      # Secret the camera computer sends with every event; Render makes a random one (copy it from Environment).
       - key: SAFESIGHT_INGEST_KEY
-        sync: false
+        generateValue: true
+      # Address used in password reset links.
       - key: SAFESIGHT_FRONTEND_URL
+        value: https://ai-safesight-m4jg.onrender.com
+      # The demo companies. Set the password before the first start: it is only used when they are created.
+      - key: SAFESIGHT_DEMO
+        value: "1"
+      - key: SAFESIGHT_DEMO_PASSWORD
+        sync: false
+      # The visitor's address, set by Cloudflare in front of Render. Without it all visitors share one sign-in limit.
+      - key: SAFESIGHT_IP_HEADER
+        value: CF-Connecting-IP
+      # Gmail address and its app password for "forgot password" e-mails. Without them the link is only in the log.
+      - key: SAFESIGHT_SMTP_USER
+        sync: false
+      - key: SAFESIGHT_SMTP_PASSWORD
         sync: false
