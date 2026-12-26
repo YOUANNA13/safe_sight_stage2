@@ -45,6 +45,14 @@ START_HITS = 6       # violation in >= 6 of the last 10 frames -> event start
 LEAVE_AFTER = 3.0    # seconds the person is not seen -> they left, event end
 TRACKS_EVERY = 3.0   # seconds between /ingest/tracks posts
 
+# Open safety chain: off until the model's chain classes are checked on real footage (they were trained on few,
+# AI-generated pictures). Set SAFESIGHT_CHAIN_ALERTS=1 to send an alert after CHAIN_OPEN_AFTER seconds.
+CHAIN_ALERTS = os.environ.get("SAFESIGHT_CHAIN_ALERTS", "0") == "1"
+CHAIN_OPEN_AFTER = float(os.environ.get("SAFESIGHT_CHAIN_SECONDS", "10"))
+CHAIN_GAP = 2.0      # seconds without seeing an open chain -> closed again
+ACTIVITY_CLASSES = ("mixer_truck", "vehicle_other", "wheelbarrow")
+ACTIVITY_GAP = 60.0  # seconds a kind must be out of view before it counts as a new arrival
+
 
 def now_iso():
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -165,6 +173,9 @@ class DashboardLink:
         self.last_seen = {}     # track id -> time last seen
         self.open_events = {}   # track id -> {"event_id", "violation", "missing", "last_seen"}
         self.next_tracks = 0.0
+        self.chain_since = self.chain_seen = None   # when the chain was first / last seen open
+        self.chain_event = None
+        self.activity_seen = {}                     # vehicle kind -> time last seen
         self.people = 0
         self.sent_events = 0
 
@@ -220,7 +231,7 @@ class DashboardLink:
     def update(self, result, frame):
         """result = model.track(...)[0], frame = the frame YOLO saw (BGR)."""
         now = time.time()
-        persons, violations = {}, []
+        persons, violations, chains, activity = {}, [], [], set()
         boxes = result.boxes
 
         if boxes is not None:
@@ -234,6 +245,10 @@ class DashboardLink:
                     persons[int(boxes.id[i])] = xyxy
                 elif label in VIOLATION_CLASSES:
                     violations.append((label, conf, xyxy))
+                elif label == "chain_open":
+                    chains.append((conf, xyxy))
+                elif label in ACTIVITY_CLASSES:
+                    activity.add(label)
 
         self.people = len(persons)
 
@@ -291,8 +306,35 @@ class DashboardLink:
 
         if now >= self.next_tracks:
             self._send("/api/ingest/tracks", {"camera_id": self.camera_id, "ts": now_iso(),
-                                              "track_ids": sorted(persons)})
+                                              "track_ids": sorted(persons),
+                                              # boxes + frame size: the server checks its safety zones with them
+                                              "people": [{"track_id": t, "bbox": [round(v, 1) for v in b]}
+                                                         for t, b in persons.items()],
+                                              "frame_size": [frame.shape[1], frame.shape[0]]})
             self.next_tracks = now + TRACKS_EVERY
+
+        for kind in activity:
+            if now - self.activity_seen.get(kind, 0) > ACTIVITY_GAP:
+                self._send("/api/ingest/activity", {"camera_id": self.camera_id, "ts": now_iso(), "kind": kind})
+            self.activity_seen[kind] = now
+        if CHAIN_ALERTS:
+            self._chain(chains, frame, now)
+
+    def _chain(self, chains, frame, now):
+        if chains:
+            self.chain_since = self.chain_since or now
+            self.chain_seen = now
+            if self.chain_event is None and now - self.chain_since >= CHAIN_OPEN_AFTER:
+                conf, box = max(chains)
+                self.chain_event = {"event_id": str(uuid.uuid4()), "violation": "chain_open"}
+                self._send("/api/ingest/events", dict(
+                    self.chain_event, camera_id=self.camera_id, state="start", ts=now_iso(), confidence=round(conf, 2),
+                    bbox=[round(v, 1) for v in box], snapshot_jpeg_base64=snapshot_b64(frame, box)))
+                print(f"[VIOLATION] chain_open | {conf:.2f} -> dashboard")
+        elif self.chain_since and now - self.chain_seen > CHAIN_GAP:
+            if self.chain_event:
+                self._end(None, self.chain_event)
+            self.chain_since = self.chain_event = None
 
     def _end(self, tid, ev):
         self._send("/api/ingest/events", {
@@ -311,5 +353,8 @@ class DashboardLink:
         for tid, ev in self.open_events.items():
             self._end(tid, ev)
         self.open_events.clear()
+        if self.chain_event:
+            self._end(None, self.chain_event)
+            self.chain_event = None
         self.running = False
         self.thread.join(timeout=10)

@@ -10,6 +10,8 @@ from typing import Callable
 from fpdf import FPDF
 from PIL import Image, ImageDraw, ImageFont
 
+from api.tenancy import public_camera
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS incidents (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -52,6 +54,11 @@ TEXT = {
         "high": "عالية", "medium": "متوسطة",
         "no_helmet": "عدم ارتداء الخوذة", "no_vest": "عدم ارتداء السترة العاكسة",
         "chain_open": "سلسلة الأمان مفتوحة",
+        "no_helmet_no_vest": "بدون خوذة وبدون سترة", "restricted_zone": "دخول منطقة محظورة",
+        "danger_zone": "دخول منطقة خطرة", "demo": "بيانات تجريبية: حدث محاكاة وليس رصدًا حقيقيًا من كاميرا",
+        "action_no_helmet_no_vest": "إيقاف العامل عن العمل فورًا حتى يرتدي الخوذة والسترة العاكسة.",
+        "action_restricted_zone": "إخراج الشخص من المنطقة المحظورة والتأكد من تصريح الدخول.",
+        "action_danger_zone": "إخلاء المنطقة الخطرة وإيقاف المعدات حتى تأمينها.",
         "action_no_helmet": "إيقاف العامل عن العمل فورًا حتى يرتدي خوذة الأمان.",
         "action_no_vest": "توجيه العامل لارتداء السترة العاكسة قبل الاستمرار في العمل.",
         "action_chain_open": "إغلاق سلسلة الأمان فورًا ومنع الدخول للمنطقة حتى تأمينها.",
@@ -80,6 +87,11 @@ TEXT = {
         "high": "High", "medium": "Medium",
         "no_helmet": "No safety helmet", "no_vest": "No high-visibility vest",
         "chain_open": "Safety chain left open",
+        "no_helmet_no_vest": "No helmet and no vest", "restricted_zone": "Restricted area entry",
+        "danger_zone": "Dangerous area entry", "demo": "DEMO DATA: a simulated event, not a real camera detection",
+        "action_no_helmet_no_vest": "Stop the worker immediately until a helmet and vest are worn.",
+        "action_restricted_zone": "Bring the person out of the restricted area and check their permission.",
+        "action_danger_zone": "Clear the dangerous area and stop the equipment until it is secured.",
         "action_no_helmet": "Stop the worker immediately until a safety helmet is worn.",
         "action_no_vest": "Have the worker put on a high-visibility vest before continuing.",
         "action_chain_open": "Close the safety chain now and keep the area closed until it is secured.",
@@ -100,8 +112,9 @@ FONT_BOLD = os.environ.get("SAFESIGHT_FONT_BOLD", "arialbd.ttf")
 
 
 def camera_label(camera) -> str:
-    m = re.fullmatch(r"cam(\d+)", str(camera))
-    return m.group(1) if m else str(camera)
+    camera = public_camera(camera)
+    m = re.fullmatch(r"cam(\d+)", camera)
+    return m.group(1) if m else camera
 
 
 def format_date(dt: datetime, lang: str) -> str:
@@ -125,8 +138,8 @@ class Reports:
         with self.connect() as conn:
             conn.executescript(SCHEMA)
 
-    def record_incident(self, image: Image.Image, detections: list[dict], camera: int,
-                        weights: str, when: datetime) -> int | None:
+    def record_incident(self, image: Image.Image, detections: list[dict], camera: str,
+                        weights: str, when: datetime, source: str = "ai") -> int | None:
         violations = [d for d in detections if d.get("severity")]
         if not violations:
             return None
@@ -141,6 +154,8 @@ class Reports:
             )
             incident_id = cur.lastrowid
             snapshot = f"{incident_id}.jpg"
+            conn.execute("UPDATE incidents SET company_id = ?, source = ? WHERE id = ?",
+                         (int(camera.partition(":")[0]), source, incident_id))
             conn.execute("UPDATE incidents SET snapshot = ? WHERE id = ?", (snapshot, incident_id))
             conn.executemany(
                 "INSERT INTO incident_items (incident_id, label, severity, confidence) VALUES (?, ?, ?, ?)",
@@ -190,32 +205,33 @@ class Reports:
             draw.text((x1 + 4, ty + 2), label, fill="white", font=font)
         img.save(path, quality=88)
 
-    def list_incidents(self, limit: int = 50) -> list[dict]:
+    def list_incidents(self, company_id: int, limit: int = 50) -> list[dict]:
         with self.connect() as conn:
-            rows = conn.execute("SELECT * FROM incidents ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+            rows = conn.execute("SELECT * FROM incidents WHERE company_id = ? ORDER BY id DESC LIMIT ?",
+                                (company_id, limit)).fetchall()
             items = conn.execute(
                 "SELECT incident_id, label, COUNT(*) AS n FROM incident_items "
-                "WHERE incident_id IN (SELECT id FROM incidents ORDER BY id DESC LIMIT ?) "
-                "GROUP BY incident_id, label", (limit,)
+                "WHERE incident_id IN (SELECT id FROM incidents WHERE company_id = ? ORDER BY id DESC LIMIT ?) "
+                "GROUP BY incident_id, label", (company_id, limit)
             ).fetchall()
         by_incident: dict[int, dict] = {}
         for it in items:
             by_incident.setdefault(it["incident_id"], {})[it["label"]] = it["n"]
         return [{"id": r["id"], "date": r["created_at"][:10], "time": r["created_at"][11:16],
-                 "camera": r["camera"], "severity": r["severity"], "violations": r["violations"],
+                 "camera": public_camera(r["camera"]), "simulated": r["source"] == "demo", "severity": r["severity"], "violations": r["violations"],
                  "types": by_incident.get(r["id"], {})} for r in rows]
 
-    def _load(self, incident_id: int):
+    def _load(self, incident_id: int, company_id: int):
         with self.connect() as conn:
-            inc = conn.execute("SELECT * FROM incidents WHERE id = ?", (incident_id,)).fetchone()
+            inc = conn.execute("SELECT * FROM incidents WHERE id = ? AND company_id = ?", (incident_id, company_id)).fetchone()
             items = conn.execute(
                 "SELECT label, severity, COUNT(*) AS n, MAX(confidence) AS conf FROM incident_items "
                 "WHERE incident_id = ? GROUP BY label, severity", (incident_id,)
             ).fetchall()
         return inc, items
 
-    def build_pdf(self, incident_id: int, lang: str) -> bytes | None:
-        inc, items = self._load(incident_id)
+    def build_pdf(self, incident_id: int, company_id: int, lang: str) -> bytes | None:
+        inc, items = self._load(incident_id, company_id)
         if inc is None:
             return None
         lang = lang if lang in TEXT else "ar"
@@ -270,6 +286,12 @@ class Reports:
             pdf.cell(box_w - 2, 7, value, align="C")
         pdf.set_y(y + 24)
 
+        if inc["source"] == "demo":
+            pdf.set_fill_color(254, 243, 199)
+            pdf.set_text_color(*AMBER)
+            pdf.set_font("main", "B", 11)
+            pdf.cell(w, 9, t["demo"], align="C", fill=True, new_x="LMARGIN", new_y="NEXT")
+            pdf.ln(3)
         pdf.set_text_color(*NAVY)
         pdf.set_font("main", "", 11)
         pdf.multi_cell(w, 7, t["summary"].format(count=inc["violations"], camera=camera_label(inc["camera"]),

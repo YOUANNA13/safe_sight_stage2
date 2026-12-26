@@ -3,21 +3,24 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- Tabs have their own address (/dashboard/alerts), so files must load from the site root, not from /dashboard/. -->
+    <base href="/" />
     <title>AI SafeSight</title>
     <link rel="icon" href="logo.svg" />
-    <link rel="stylesheet" href="style.css?v=20261129c" />
-    <link rel="stylesheet" href="dashboard.css?v=20261213d" />
+    <link rel="stylesheet" href="style.css?v=20261217d" />
+    <link rel="stylesheet" href="dashboard.css?v=20261224b" />
     <script>
       try { document.documentElement.dataset.theme = localStorage.getItem("theme") === "dark" ? "dark" : "light"; }
       catch (e) { document.documentElement.dataset.theme = "light"; }
+      try { document.documentElement.dataset.size = localStorage.getItem("textSize") || "m"; } catch (e) {}
     </script>
-    <script src="auth.js?v=20261129c"></script>
+    <script src="auth.js?v=20261224b"></script>
     <script>
-      if (!getSession()) window.location.replace("index.html");
+      if (!getSession()) window.location.replace("./");
       protectFromBackButton();
 </script>
   </head>
-  <body class="dash">
+  <body class="dash loading">
     <div class="app">
       <div class="main">
         <header class="dash-header">
@@ -25,9 +28,15 @@
           <img class="head-logo logo-for-dark" src="logo-dark-bg.svg" alt="" />
           <div class="dash-title">
             <h1 id="viewTitle"></h1>
+            <div class="company-line"><span id="companyName"></span><span class="demo-tag" id="companyDemo" hidden></span></div>
           </div>
           <div class="dash-header-actions">
             <span class="status-pill" id="statusPill"><i></i><span id="statusText"></span></span>
+          </div>
+          <!-- Shown when live alerts stop arriving (no internet or no server), so nobody trusts a silent screen. -->
+          <div class="conn-bar" id="connBar" role="alert" hidden>
+            <svg viewBox="0 0 24 24"><path d="M2 8.5a15 15 0 0 1 20 0M5 12a10 10 0 0 1 14 0M8.5 15.5a5 5 0 0 1 7 0M12 19h.01"/><path d="M3 3l18 18"/></svg>
+            <span class="cb-text"><b id="connBarTitle"></b><span id="connBarSub"></span></span>
           </div>
         </header>
 
@@ -40,6 +49,25 @@
               <svg class="sb-arrow" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg>
             </button>
 
+            <!-- Today's numbers at a glance; each card opens its page. -->
+            <div class="today" data-permission="view_stats">
+              <h2 class="today-head" data-i18n="today"></h2>
+              <div class="today-cards">
+                <button class="today-card" type="button" data-goto="alerts">
+                  <svg class="tc-icon orange" viewBox="0 0 24 24"><path d="M3 18h18M5 18v-3a7 7 0 0 1 14 0v3M10 8V5h4v3"/></svg>
+                  <b id="todayViolations">-</b><span data-i18n="violationsLabel"></span>
+                </button>
+                <button class="today-card" type="button" data-goto="analytics">
+                  <svg class="tc-icon green" viewBox="0 0 24 24"><path d="M12 2l8 3v6c0 5-3.5 9-8 11-4.5-2-8-6-8-11V5z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg>
+                  <b id="todayCompliance">-</b><span data-i18n="safetyScore"></span>
+                </button>
+                <button class="today-card" type="button" data-goto="cameras">
+                  <svg class="tc-icon cam" viewBox="0 0 24 24"><path d="M3 8a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM16 10l5-3v10l-5-3"/></svg>
+                  <b id="todayCameras">-</b><span data-i18n="camerasLive"></span>
+                </button>
+              </div>
+            </div>
+
             <div class="panel live-panel" data-permission="view_alerts">
               <div class="panel-head">
                 <h2><span class="live-dot" id="liveDot"></span><span id="liveTitle"></span></h2>
@@ -47,9 +75,7 @@
                   <svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
                 </button>
               </div>
-              <div class="live-frame" id="liveFrame">
-                <p class="muted-text" data-i18n="noFrameYet"></p>
-              </div>
+              <div class="live-frame" id="liveFrame"></div>
               <p class="live-caption" id="liveCaption"></p>
             </div>
 
@@ -58,13 +84,13 @@
                 <h2 data-i18n="recentAlerts"></h2>
                 <button class="link-btn" data-goto="alerts"><span data-i18n="viewAll"></span></button>
               </div>
-              <div class="alert-cards" id="alertCards"></div>
+              <div class="alert-cards" id="alertCards"><div class="skel-card"></div><div class="skel-card"></div></div>
             </div>
           </section>
 
           <section class="view" data-view="cameras" data-permission="view_stats" hidden>
-            <p class="muted-text" data-i18n="tapCamera"></p>
-            <div class="camera-list" id="cameraList"></div>
+            <p class="muted-text" data-i18n="tapCamera" data-permission="view_alerts"></p>
+            <div class="camera-list" id="cameraList"><div class="skel-card"></div><div class="skel-card"></div><div class="skel-card"></div></div>
           </section>
 
           <section class="view" data-view="settings" hidden>
@@ -77,33 +103,53 @@
             </div>
 
             <div class="panel settings-list">
-              <button class="setting-row" type="button" onclick="toggleLang()">
+              <button class="setting-row row-lang" type="button" onclick="toggleLang()">
                 <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
                 <span data-i18n="language"></span>
                 <b class="setting-value" data-i18n="langBtn"></b>
               </button>
-              <button class="setting-row" type="button" id="themeRow" role="switch" aria-checked="false">
+              <button class="setting-row row-theme" type="button" id="themeRow" role="switch" aria-checked="false">
                 <svg viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
                 <span data-i18n="darkMode"></span>
                 <i class="switch"></i>
+              </button>
+              <div class="setting-row row-size">
+                <svg viewBox="0 0 24 24"><path d="M3 19l5-14 5 14M4.8 14h6.4M14 19l3.5-9 3.5 9M15.2 16h4.6"/></svg>
+                <span data-i18n="textSize"></span>
+                <span class="size-picker" id="sizePicker" role="group">
+                  <button type="button" data-size="s" data-i18n-title="sizeSmall">A</button>
+                  <button type="button" data-size="m" data-i18n-title="sizeNormal">A</button>
+                  <button type="button" data-size="l" data-i18n-title="sizeLarge">A</button>
+                  <button type="button" data-size="xl" data-i18n-title="sizeLargest">A</button>
+                </span>
+              </div>
+              <button class="setting-row row-sound" type="button" id="soundRow" role="switch" aria-checked="true" data-permission="view_alerts">
+                <svg viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0M3 7a9 9 0 0 1 2.5-3.5M21 7a9 9 0 0 0-2.5-3.5"/></svg>
+                <span data-i18n="alertSound"></span>
+                <i class="switch"></i>
+              </button>
+              <button class="setting-row row-vibrate" type="button" id="vibrateRow" role="switch" aria-checked="true" data-permission="view_alerts">
+                <svg viewBox="0 0 24 24"><rect x="8" y="3" width="8" height="18" rx="2"/><path d="M4 8v8M20 8v8M1.5 10v4M22.5 10v4"/></svg>
+                <span data-i18n="vibration"></span>
+                <i class="switch"></i>
+              </button>
+              <button class="setting-row row-password" type="button" data-goto="password">
+                <svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14.5v2.5"/></svg>
+                <span data-i18n="changePassword"></span>
               </button>
             </div>
 
             <div class="panel settings-list" id="moreList">
               <h2 class="settings-head" data-i18n="more"></h2>
-              <button class="setting-row" type="button" data-goto="check" data-permission="check_image">
+              <button class="setting-row row-check" type="button" data-goto="check" data-permission="check_image">
                 <svg viewBox="0 0 24 24"><path d="M3 8a2 2 0 0 1 2-2h2l2-2h6l2 2h2a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><circle cx="12" cy="13" r="3.5"/></svg>
                 <span data-i18n="checkImage"></span>
               </button>
-              <button class="setting-row" type="button" data-goto="analytics" data-permission="view_stats">
-                <svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
-                <span data-i18n="analytics"></span>
-              </button>
-              <button class="setting-row" type="button" data-goto="reports" data-permission="view_reports">
+              <button class="setting-row row-reports" type="button" data-goto="reports" data-permission="view_reports">
                 <svg viewBox="0 0 24 24"><path d="M6 2h9l5 5v14a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1z"/><path d="M14 2v6h6M9 13h6M9 17h6"/></svg>
                 <span data-i18n="navReports"></span>
               </button>
-              <button class="setting-row" type="button" data-goto="users" data-permission="view_users">
+              <button class="setting-row row-users" type="button" data-goto="users" data-permission="view_users">
                 <svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M17 11a3 3 0 1 0 0-6M22 21a6 6 0 0 0-4-5.6"/></svg>
                 <span data-i18n="users"></span>
               </button>
@@ -129,27 +175,33 @@
           </section>
 
           <section class="view" data-view="alerts" data-permission="view_alerts" hidden>
-            <div class="alert-cards alert-list" id="alertsList"></div>
+            <div class="filter-chips" id="alertFilters">
+              <button class="fchip active" type="button" data-filter="all"><span data-i18n="all"></span><i></i></button>
+              <button class="fchip" type="button" data-filter="open"><span data-i18n="openAlerts"></span><i></i></button>
+              <button class="fchip" type="button" data-filter="high"><span data-i18n="high"></span><i></i></button>
+              <button class="fchip" type="button" data-filter="medium"><span data-i18n="medium"></span><i></i></button>
+            </div>
+            <div class="alert-cards alert-list" id="alertsList"><div class="skel-card"></div><div class="skel-card"></div><div class="skel-card"></div><div class="skel-card"></div></div>
           </section>
 
           <section class="view" data-view="analytics" data-permission="view_stats" hidden>
             <div class="kpis" data-permission="view_stats">
               <div class="kpi">
                 <div class="kpi-icon blue"><svg viewBox="0 0 24 24"><path d="M3 8a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM16 10l5-3v10l-5-3"/></svg></div>
-                <div class="kpi-text"><b id="statCameras">-</b><span data-i18n="cameras"></span></div>
+                <div class="kpi-text"><b id="statCameras">-</b><span data-i18n="camerasLive"></span><small class="kpi-period" data-i18n="now"></small></div>
               </div>
               <div class="kpi">
                 <div class="kpi-icon red"><svg viewBox="0 0 24 24"><path d="M12 3l10 18H2zM12 10v5M12 18v.01"/></svg></div>
-                <div class="kpi-text"><b id="statAlerts">-</b><span data-i18n="activeAlerts"></span></div>
+                <div class="kpi-text"><b id="statAlerts">-</b><span data-i18n="activeAlerts"></span><small class="kpi-period" data-i18n="now"></small></div>
                 <svg class="spark red" id="sparkAlerts" viewBox="0 0 100 32" preserveAspectRatio="none"></svg>
               </div>
               <div class="kpi">
                 <div class="kpi-icon orange"><svg viewBox="0 0 24 24"><path d="M3 18h18M5 18v-3a7 7 0 0 1 14 0v3M10 8V5h4v3"/></svg></div>
-                <div class="kpi-text"><b id="statViolations">-</b><span data-i18n="violationsToday"></span></div>
+                <div class="kpi-text"><b id="statViolations">-</b><span data-i18n="violationsLabel"></span><small class="kpi-period" data-i18n="today"></small></div>
               </div>
               <div class="kpi">
                 <div class="kpi-icon green"><svg viewBox="0 0 24 24"><path d="M12 2l8 3v6c0 5-3.5 9-8 11-4.5-2-8-6-8-11V5z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg></div>
-                <div class="kpi-text"><b id="statCompliance">-</b><span data-i18n="safetyScore"></span></div>
+                <div class="kpi-text"><b id="statCompliance">-</b><span data-i18n="safetyScore"></span><small class="kpi-period" id="statCompliancePeriod" data-i18n="today"></small></div>
                 <svg class="spark green" id="sparkCompliance" viewBox="0 0 100 32" preserveAspectRatio="none"></svg>
               </div>
             </div>
@@ -167,13 +219,13 @@
                 <div class="trend-wrap">
                   <div class="chart-box"><canvas id="chartTrend"></canvas></div>
                   <div class="score-ring" id="scoreRing">
-                    <div><b id="scoreValue">-</b><span data-i18n="safetyScore"></span></div>
+                    <div><b id="scoreValue">-</b><span data-i18n="avgCompliance"></span><small class="range-label"></small></div>
                   </div>
                 </div>
               </div>
 
               <div class="panel">
-                <div class="panel-head"><h2 data-i18n="topViolations"></h2></div>
+                <div class="panel-head"><h2 data-i18n="topViolations"></h2><small class="range-label"></small></div>
                 <div class="top-wrap">
                   <div class="donut-box"><canvas id="chartTop"></canvas></div>
                   <ul class="top-legend" id="topLegend"></ul>
@@ -181,7 +233,7 @@
               </div>
 
               <div class="panel">
-                <div class="panel-head"><h2 data-i18n="siteStatistics"></h2></div>
+                <div class="panel-head"><h2 data-i18n="siteStatistics"></h2><small class="range-label"></small></div>
                 <div class="site-stats">
                   <div><svg viewBox="0 0 24 24" class="orange"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/></svg><b id="siteTotal">-</b><span data-i18n="totalViolations"></span></div>
                   <div><svg viewBox="0 0 24 24" class="green"><path d="M12 2l8 3v6c0 5-3.5 9-8 11-4.5-2-8-6-8-11V5z"/></svg><b id="siteCompliance">-</b><span data-i18n="avgCompliance"></span></div>
@@ -221,52 +273,84 @@
           </section>
 
           <section class="view" data-view="reports" data-permission="view_reports" hidden>
-            <div class="panel">
-              <div class="panel-head">
-                <h2 data-i18n="biReport"></h2>
-                <button id="biOpen" class="pdf-btn" data-i18n="openFullScreen" hidden></button>
-              </div>
-              <p id="biMessage" class="muted-text"></p>
-              <iframe id="biFrame" class="bi-frame" title="Power BI report" hidden></iframe>
-            </div>
             <div class="panel table-panel">
               <div class="panel-head"><h2 data-i18n="reports"></h2></div>
               <p class="muted-text" data-i18n="reportsIntro"></p>
-              <table>
-                <thead>
-                  <tr>
-                    <th data-i18n="reportNo"></th>
-                    <th data-i18n="dateTime"></th>
-                    <th data-i18n="camera"></th>
-                    <th data-i18n="violation"></th>
-                    <th data-i18n="severity"></th>
-                    <th></th>
-                  </tr>
-                </thead>
-                <tbody id="reportsBody"></tbody>
-              </table>
+              <!-- One card per report: a line in the severity color, the details, and the PDF button beside them. -->
+              <div class="report-cards" id="reportCards"></div>
             </div>
           </section>
 
           <section class="view" data-view="users" data-permission="view_users" hidden>
-            <div class="panel table-panel">
-              <table>
-                <thead>
-                  <tr>
-                    <th data-i18n="name"></th>
-                    <th data-i18n="email"></th>
-                    <th data-i18n="role"></th>
-                  </tr>
-                </thead>
-                <tbody id="usersBody"></tbody>
-              </table>
+            <div class="panel">
+              <div class="panel-head">
+                <h2 data-i18n="users"></h2>
+                <button class="add-user-btn" id="addUserBtn" type="button" data-permission="manage_users">
+                  <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+                  <span data-i18n="addUser"></span>
+                </button>
+              </div>
+              <p class="muted-text" id="usersIntro"></p>
+              <div class="user-list" id="userList"></div>
+            </div>
+          </section>
+
+          <section class="view" data-view="password" hidden>
+            <div class="panel pw-panel">
+              <div class="must-change-note" id="mustChangeNote" hidden>
+                <svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+                <div><b data-i18n="mustChangeTitle"></b><span data-i18n="mustChangeSub"></span></div>
+              </div>
+              <form id="passwordForm" class="dash-form" novalidate>
+                <label><span id="currentPwLabel"></span>
+                  <input type="password" id="currentPw" autocomplete="current-password" dir="ltr" /></label>
+                <label><span data-i18n="newPassword"></span>
+                  <input type="password" id="newPw" autocomplete="new-password" dir="ltr" /></label>
+                <label><span data-i18n="confirmPassword"></span>
+                  <input type="password" id="repeatPw" autocomplete="new-password" dir="ltr" /></label>
+                <p class="form-msg" id="passwordMsg" role="alert"></p>
+                <button class="primary-btn" type="submit" id="passwordSave" data-i18n="savePassword"></button>
+              </form>
+              <button class="link-btn" type="button" id="mustChangeLogout" onclick="logout()" data-i18n="logout" hidden></button>
             </div>
           </section>
         </main>
       </div>
     </div>
 
+    <!-- Add / edit an account, and the one-time view of a temporary password. -->
+    <dialog class="dash-dialog" id="userDialog">
+      <form id="userForm" class="dash-form" novalidate>
+        <h2 id="userDialogTitle"></h2>
+        <label><span data-i18n="name"></span>
+          <input id="uName" maxlength="100" autocomplete="off" /></label>
+        <label id="uEmailRow"><span data-i18n="email"></span>
+          <input id="uEmail" type="email" maxlength="200" autocomplete="off" dir="ltr" placeholder="name@company.com" /></label>
+        <label><span data-i18n="role"></span>
+          <select id="uRole"></select>
+          <small class="role-hint" id="uRoleHint"></small></label>
+        <p class="form-msg" id="userMsg" role="alert"></p>
+        <div class="dialog-actions">
+          <button type="button" class="ghost-btn" id="userCancel" data-i18n="cancel"></button>
+          <button type="submit" class="primary-btn" id="userSave" data-i18n="save"></button>
+        </div>
+      </form>
+      <div class="temp-box" id="tempBox" hidden>
+        <h2 data-i18n="giveTempPassword"></h2>
+        <p class="temp-who" id="tempWho"></p>
+        <div class="temp-pass">
+          <code id="tempPass" dir="ltr"></code>
+          <button type="button" class="ghost-btn" id="tempCopy" data-i18n="copy"></button>
+        </div>
+        <p class="muted-text" data-i18n="tempPasswordNote"></p>
+        <div class="dialog-actions">
+          <button type="button" class="primary-btn" id="tempDone" data-i18n="done"></button>
+        </div>
+      </div>
+    </dialog>
+
     <nav class="bottom-nav" id="bottomNav">
+      <span class="nav-lamp" id="navLamp" aria-hidden="true"><i class="lamp-cap"></i><i class="lamp-beam"></i></span>
       <button class="nav-item" data-view="overview" type="button">
         <svg viewBox="0 0 24 24"><path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
         <span data-i18n="navHome"></span>
@@ -280,6 +364,10 @@
         <svg viewBox="0 0 24 24"><path d="M3 8a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM16 10l5-3v10l-5-3"/></svg>
         <span data-i18n="cameras"></span>
       </button>
+      <button class="nav-item" data-view="analytics" data-permission="view_stats" type="button">
+        <svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
+        <span data-i18n="analytics"></span>
+      </button>
       <button class="nav-item" data-view="settings" type="button">
         <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
         <span data-i18n="settings"></span>
@@ -290,20 +378,20 @@
       <img id="frameViewImg" alt="" />
     </div>
 
-    <script src="i18n.js?v=20261213c"></script>
-    <script src="api.js?v=20261129c"></script>
+    <script src="i18n.js?v=20261224b"></script>
+    <script src="api.js?v=20261224b"></script>
     <script src="vendor/chart.umd.min.js"></script>
-    <script src="charts.js?v=20261213a"></script>
+    <script src="charts.js?v=20261217e"></script>
     <script>
       const session = requireAuth();
 
       const VIEW_TITLES = {
         overview: "safetyOverview", check: "checkImage", alerts: "navAlerts",
         analytics: "analytics", reports: "navReports", users: "users",
-        cameras: "camerasTitle", settings: "settings",
+        cameras: "camerasTitle", settings: "settings", password: "changePassword",
       };
       // Views opened from the settings page keep the settings tab highlighted in the bottom bar.
-      const NAV_TAB = { check: "settings", analytics: "settings", reports: "settings", users: "settings" };
+      const NAV_TAB = { check: "settings", reports: "settings", users: "settings", password: "settings" };
       let currentView = "overview";
 
       function viewAllowed(name) {
@@ -316,7 +404,14 @@
         return hasPermission("view_alerts") || !hasPermission("view_stats") ? "overview" : "analytics";
       }
 
-      function showView(name) {
+      // Each tab has its own address: /dashboard/alerts. Old links with #alerts still work.
+      function viewFromUrl() {
+        return location.pathname.split("/")[2] || location.hash.slice(1);
+      }
+
+      // push: a tap on a tab adds a step to the history, so the phone's back button returns to the previous tab.
+      function showView(name, push) {
+        if (mustChangePassword()) name = "password"; // a temporary password must be replaced before anything else
         if (name === "overview") name = homeView();
         if (!VIEW_TITLES[name] || !viewAllowed(name)) name = homeView();
         currentView = name;
@@ -324,32 +419,109 @@
           v.hidden = v.dataset.view !== name ||
             (v.dataset.permission && !hasPermission(v.dataset.permission));
         });
-        const tab = name === homeView() ? "overview" : NAV_TAB[name] || name;
+        // People whose home is the analytics page have no separate home tab.
+        document.querySelector('.nav-item[data-view="overview"]').hidden = homeView() !== "overview";
+        const tab = NAV_TAB[name] || name;
         document.querySelectorAll(".nav-item[data-view]").forEach(function (b) {
           b.classList.toggle("active", b.dataset.view === tab);
         });
+        // Each section has its own color: the nav spotlight and the page title take it.
+        document.body.dataset.tab = tab;
+        document.body.dataset.page = name;
+        placeLamp();
+        // A chart drawn while its page was hidden can keep the wrong size on some phones (seen on iPhone Safari):
+        // measure the visible ones again once the page is on screen.
+        requestAnimationFrame(resizeVisibleCharts);
         document.getElementById("viewTitle").textContent = t(VIEW_TITLES[name]);
         window.scrollTo(0, 0);
-        if (location.hash.slice(1) !== name) history.replaceState(null, "", "#" + name);
+        const address = "/dashboard/" + name;
+        if (location.pathname !== address || location.hash) {
+          history[push ? "pushState" : "replaceState"](null, "", address);
+        }
       }
+
+      // Moves the spotlight over the active tab: along the bottom bar on phones, down the side rail on wide screens.
+      function placeLamp() {
+        const nav = document.getElementById("bottomNav");
+        const lamp = document.getElementById("navLamp");
+        const item = nav.querySelector(".nav-item.active:not([hidden])");
+        if (!item) { lamp.style.opacity = "0"; return; }
+        lamp.style.opacity = "";
+        const side = getComputedStyle(nav).flexDirection === "column";
+        lamp.style.left = side ? "" : item.offsetLeft + "px";
+        lamp.style.width = side ? "" : item.offsetWidth + "px";
+        lamp.style.top = side ? item.offsetTop + "px" : "";
+        lamp.style.height = side ? item.offsetHeight + "px" : "";
+        if (!lamp.classList.contains("ready")) {
+          requestAnimationFrame(function () { lamp.classList.add("ready"); });
+        }
+      }
+      window.addEventListener("resize", placeLamp);
 
       document.querySelectorAll(".nav-item[data-view], [data-goto]").forEach(function (b) {
         b.addEventListener("click", function () {
-          showView(b.dataset.view || b.dataset.goto);
+          showView(b.dataset.view || b.dataset.goto, true);
         });
       });
-      window.addEventListener("hashchange", function () {
-        showView(location.hash.slice(1));
+      window.addEventListener("popstate", function () {
+        showView(viewFromUrl());
       });
 
       let liveConnected = false;
+      let liveKnown = false; // false until the alerts WebSocket answers once: show "Connecting…", not "Disconnected"
       function renderStatus() {
         const pill = document.getElementById("statusPill");
-        pill.classList.toggle("off", !liveConnected);
-        document.getElementById("statusText").textContent = t(liveConnected ? "systemOnline" : "systemOffline");
+        pill.classList.toggle("off", liveKnown && !liveConnected);
+        pill.classList.toggle("wait", !liveKnown);
+        document.getElementById("statusText").textContent = t(!liveKnown ? "connecting" : liveConnected ? "systemOnline" : "systemOffline");
         document.getElementById("liveDot").classList.toggle("off", !liveConnected);
         renderBanner();
+        renderConnBar();
       }
+
+      // Connection bar. A short drop (a reconnect, a page that is still connecting) waits CONN_GRACE before it shows,
+      // so the bar does not flash. When the connection comes back, it says so for a few seconds and reloads the data,
+      // so alerts that came in while offline appear.
+      const CONN_GRACE = 4000;
+      let connLostTimer = null, connRestoredTimer = null, connWasLost = false;
+
+      function connOk() {
+        return liveConnected && navigator.onLine;
+      }
+
+      function showConnBar(state) {
+        const bar = document.getElementById("connBar");
+        bar.className = "conn-bar " + state;
+        bar.hidden = false;
+        document.getElementById("connBarTitle").textContent = t(state === "lost" ? "alertsPaused" : "connectionRestored");
+        document.getElementById("connBarSub").textContent = state === "lost"
+          ? t(navigator.onLine ? "noServer" : "noInternet") + " · " + t("reconnecting") : "";
+      }
+
+      function renderConnBar() {
+        if (!hasPermission("view_alerts")) return;
+        if (!connOk()) {
+          clearTimeout(connRestoredTimer);
+          if (connWasLost) return showConnBar("lost");
+          if (connLostTimer) return;
+          connLostTimer = setTimeout(function () {
+            connLostTimer = null;
+            if (connOk()) return;
+            connWasLost = true;
+            showConnBar("lost");
+          }, CONN_GRACE);
+          return;
+        }
+        clearTimeout(connLostTimer);
+        connLostTimer = null;
+        if (!connWasLost) return;
+        connWasLost = false;
+        showConnBar("ok");
+        refreshAll();
+        connRestoredTimer = setTimeout(function () { document.getElementById("connBar").hidden = true; }, 3000);
+      }
+      window.addEventListener("online", renderConnBar);
+      window.addEventListener("offline", renderConnBar);
 
       // Big banner at the top of the home page: is the site safe right now? One glance, no numbers to read.
       function openAlertCount() {
@@ -359,7 +531,7 @@
       function renderBanner() {
         const banner = document.getElementById("siteBanner");
         const open = openAlertCount();
-        const state = !liveConnected ? "offline" : open > 0 ? "danger" : "safe";
+        const state = !liveKnown ? "wait" : !liveConnected ? "offline" : open > 0 ? "danger" : "safe";
         banner.className = "site-banner " + state;
         document.getElementById("siteBannerTitle").textContent =
           state === "offline" ? t("systemOffline") : state === "danger" ? t("openViolations") + ": " + open : t("siteSafe");
@@ -369,35 +541,254 @@
         badge.hidden = !open;
       }
       document.getElementById("siteBanner").addEventListener("click", function () {
-        if (openAlertCount() > 0) showView("alerts");
+        if (openAlertCount() > 0) showView("alerts", true);
       });
 
       function renderUser() {
         if (!session) return;
         document.getElementById("userName").textContent = session.user.name;
+        const company = session.user.company;
+        if (company) {
+          document.getElementById("companyName").textContent = company.name;
+          const tag = document.getElementById("companyDemo");
+          tag.hidden = !company.is_demo;
+          tag.textContent = t("demo");
+          tag.title = t("demoCompany");
+        }
         document.getElementById("userRole").textContent = t("role_" + session.user.role);
         document.getElementById("userAvatar").textContent = session.user.name.trim().charAt(0).toUpperCase();
       }
 
-      async function renderUsers() {
-        if (!hasPermission("view_users")) return;
-        const users = await getUsers();
-        const body = document.getElementById("usersBody");
-        body.innerHTML = "";
-        users.forEach(function (u) {
-          const row = document.createElement("tr");
-          row.innerHTML = `<td>${u.name}</td><td>${u.email}</td><td>${t("role_" + u.role)}</td>`;
-          body.appendChild(row);
+      function esc(text) {
+        return String(text).replace(/[&<>"']/g, function (c) {
+          return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
         });
       }
 
-      function formatDateTime(date, time) {
-        const d = new Date(date + "T" + time);
-        const locale = currentLang === "ar" ? "ar-EG-u-nu-latn" : "en-GB";
-        return d.toLocaleString(locale, {
-          weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit",
-        });
+      // ---- Users: the list, and for project managers adding, editing, turning off and deleting accounts ----
+      const ROLES = ["project_manager", "hse", "site_engineer", "hr_manager"];
+      let usersCache = [];
+
+      async function renderUsers() {
+        if (!hasPermission("view_users")) return;
+        const list = document.getElementById("userList");
+        document.getElementById("usersIntro").textContent = t(hasPermission("manage_users") ? "usersIntro" : "usersReadOnly");
+        try {
+          usersCache = await getUsers();
+        } catch (e) {
+          if (e.status === 401) return logout();
+          list.innerHTML = `<p class="muted-text">${t("apiError")}</p>`;
+          return;
+        }
+        list.innerHTML = "";
+        const manage = hasPermission("manage_users");
+        usersCache.forEach(function (u) { list.appendChild(userCard(u, manage)); });
       }
+
+      function userCard(u, manage) {
+        const card = document.createElement("div");
+        card.className = "user-row role-" + u.role + (u.disabled ? " off" : "");
+        const badges = [];
+        if (u.is_me) badges.push(`<span class="ubadge me">${t("you")}</span>`);
+        if (u.source === "seed") badges.push(`<span class="ubadge main" title="${esc(t("mainAccountHint"))}">${t("mainAccount")}</span>`);
+        if (u.disabled) badges.push(`<span class="ubadge off">${t("accountOff")}</span>`);
+        else if (u.must_change_password) badges.push(`<span class="ubadge wait">${t("needsNewPassword")}</span>`);
+        card.innerHTML =
+          `<div class="u-avatar">${esc(u.name.trim().charAt(0).toUpperCase())}</div>` +
+          `<div class="u-text"><b>${esc(u.name)}</b><span class="u-email" dir="ltr">${esc(u.email)}</span>` +
+          `<div class="u-tags"><span class="role-chip">${t("role_" + u.role)}</span>${badges.join("")}</div></div>`;
+        if (manage && !u.is_me && u.id !== undefined) {
+          const actions = document.createElement("div");
+          actions.className = "u-actions";
+          function action(key, act, cls) {
+            const b = document.createElement("button");
+            b.type = "button";
+            b.className = "u-btn " + (cls || "");
+            b.textContent = t(key);
+            b.dataset.act = act;
+            b.dataset.id = u.id;
+            actions.appendChild(b);
+          }
+          // Main accounts come from the server settings (Render): only their password can be reset here.
+          if (u.source !== "seed") action("edit", "edit");
+          action("tempPassword", "temp");
+          if (u.source !== "seed") {
+            action(u.disabled ? "turnOn" : "turnOff", "toggle");
+            action("deleteUser", "delete", "danger");
+          }
+          card.appendChild(actions);
+        }
+        return card;
+      }
+
+      const userDialog = document.getElementById("userDialog");
+      let editingUser = null;
+
+      function renderRoleHint() {
+        document.getElementById("uRoleHint").textContent = t("roleHint_" + document.getElementById("uRole").value);
+      }
+
+      function openUserForm(user) {
+        editingUser = user;
+        document.getElementById("userForm").hidden = false;
+        document.getElementById("tempBox").hidden = true;
+        document.getElementById("userDialogTitle").textContent = user ? t("editUser") : t("addUser");
+        document.getElementById("uEmailRow").hidden = !!user;
+        document.getElementById("uName").value = user ? user.name : "";
+        document.getElementById("uEmail").value = "";
+        const roleSelect = document.getElementById("uRole");
+        roleSelect.innerHTML = ROLES.map(function (r) {
+          return `<option value="${r}">${t("role_" + r)}</option>`;
+        }).join("");
+        roleSelect.value = user ? user.role : "site_engineer";
+        renderRoleHint();
+        document.getElementById("userMsg").textContent = "";
+        if (!userDialog.open) userDialog.showModal();
+        document.getElementById("uName").focus();
+      }
+
+      function showTempPassword(user, password) {
+        document.getElementById("userForm").hidden = true;
+        document.getElementById("tempBox").hidden = false;
+        document.getElementById("tempWho").textContent = user.name + " · " + user.email;
+        document.getElementById("tempPass").textContent = password;
+        document.getElementById("tempCopy").textContent = t("copy");
+        if (!userDialog.open) userDialog.showModal();
+      }
+
+      function userError(e) {
+        if (e.status === 401) return logout();
+        if (e.status === 409) return t("emailTaken");
+        if (e.status === 422 && /email/i.test(e.detail || "")) return t("emailInvalid");
+        return t("apiError");
+      }
+
+      document.getElementById("uRole").addEventListener("change", renderRoleHint);
+      document.getElementById("addUserBtn").addEventListener("click", function () { openUserForm(null); });
+      document.getElementById("userCancel").addEventListener("click", function () { userDialog.close(); });
+      document.getElementById("tempDone").addEventListener("click", function () { userDialog.close(); });
+      document.getElementById("tempCopy").addEventListener("click", async function () {
+        const text = document.getElementById("tempPass").textContent;
+        try {
+          await navigator.clipboard.writeText(text);
+        } catch (e) {
+          const range = document.createRange(); // no clipboard access: select it so it can be copied by hand
+          range.selectNodeContents(document.getElementById("tempPass"));
+          getSelection().removeAllRanges();
+          getSelection().addRange(range);
+          return;
+        }
+        this.textContent = t("copied");
+      });
+
+      document.getElementById("userForm").addEventListener("submit", async function (e) {
+        e.preventDefault();
+        const msg = document.getElementById("userMsg");
+        const name = document.getElementById("uName").value.trim();
+        const email = document.getElementById("uEmail").value.trim();
+        const role = document.getElementById("uRole").value;
+        if (!name) return (msg.textContent = t("nameRequired"));
+        if (!editingUser) {
+          if (!email) return (msg.textContent = t("emailRequired"));
+          if (!document.getElementById("uEmail").checkValidity()) return (msg.textContent = t("emailInvalid"));
+        }
+        const save = document.getElementById("userSave");
+        save.disabled = true;
+        msg.textContent = "";
+        try {
+          if (editingUser) {
+            await editUser(editingUser.id, { name: name, role: role });
+            userDialog.close();
+          } else {
+            const result = await addUser({ name: name, email: email, role: role });
+            showTempPassword(result.user, result.temporary_password);
+          }
+          renderUsers();
+        } catch (err) {
+          const text = userError(err);
+          if (text) msg.textContent = text;
+        } finally {
+          save.disabled = false;
+        }
+      });
+
+      document.getElementById("userList").addEventListener("click", async function (e) {
+        const btn = e.target.closest(".u-btn");
+        if (!btn) return;
+        const user = usersCache.find(function (u) { return String(u.id) === btn.dataset.id; });
+        if (!user) return;
+        const act = btn.dataset.act;
+        if (act === "edit") return openUserForm(user);
+        if (act === "temp" && !confirm(user.name + "\n\n" + t("confirmTempPassword"))) return;
+        if (act === "toggle" && !user.disabled && !confirm(user.name + "\n\n" + t("confirmTurnOff"))) return;
+        if (act === "delete" && !confirm(user.name + "\n\n" + t("confirmDeleteUser"))) return;
+        btn.disabled = true;
+        try {
+          if (act === "temp") {
+            const result = await newTempPassword(user.id);
+            showTempPassword(user, result.temporary_password);
+          } else if (act === "toggle") {
+            await editUser(user.id, { disabled: !user.disabled });
+          } else if (act === "delete") {
+            await deleteUser(user.id);
+          }
+          renderUsers();
+        } catch (err) {
+          const text = userError(err);
+          if (text) alert(text);
+          btn.disabled = false;
+        }
+      });
+
+      // ---- Change password (Settings), and the forced change after signing in with a temporary password ----
+      function mustChangePassword() {
+        const session = getSession();
+        return !!(session && session.user.must_change_password);
+      }
+
+      function renderPasswordView() {
+        const must = mustChangePassword();
+        document.body.classList.toggle("must-change", must);
+        document.getElementById("mustChangeNote").hidden = !must;
+        document.getElementById("mustChangeLogout").hidden = !must;
+        document.getElementById("currentPwLabel").textContent = t(must ? "tempPassword" : "currentPassword");
+      }
+
+      document.getElementById("passwordForm").addEventListener("submit", async function (e) {
+        e.preventDefault();
+        const msg = document.getElementById("passwordMsg");
+        const current = document.getElementById("currentPw").value;
+        const next = document.getElementById("newPw").value;
+        msg.className = "form-msg";
+        if (!current) return (msg.textContent = t("passwordRequired"));
+        if (next.length < 8) return (msg.textContent = t("passwordTooShort"));
+        if (!/[A-Za-z\u0600-\u06FF]/.test(next) || !/\d/.test(next)) return (msg.textContent = t("passwordRules"));
+        if (next !== document.getElementById("repeatPw").value) return (msg.textContent = t("passwordsDontMatch"));
+        const save = document.getElementById("passwordSave");
+        save.disabled = true;
+        msg.textContent = "";
+        try {
+          const user = await changePassword(current, next);
+          const session = getSession();
+          const wasForced = mustChangePassword();
+          session.user = Object.assign(session.user, user);
+          saveSession(session);
+          this.reset();
+          msg.className = "form-msg ok";
+          msg.textContent = t("passwordUpdated");
+          renderPasswordView();
+          if (wasForced) {
+            showView(homeView());
+            refreshAll();
+          }
+        } catch (err) {
+          if (err.status === 401) return logout();
+          msg.textContent = /current password is wrong/i.test(err.detail || "") ? t("wrongCurrentPassword")
+            : /different/i.test(err.detail || "") ? t("samePassword") : t("apiError");
+        } finally {
+          save.disabled = false;
+        }
+      });
 
       function uiLocale() {
         return currentLang === "ar" ? "ar-EG-u-nu-latn" : "en-GB";
@@ -413,69 +804,61 @@
         });
       }
 
+      // "2 hours ago" / "قبل ساعتين": the browser's own wording, so Arabic grammar (dual, plural) comes out right.
+      function timeAgo(ts) {
+        const seconds = (new Date(ts).getTime() - Date.now()) / 1000;
+        const fmt = new Intl.RelativeTimeFormat(uiLocale(), { numeric: "auto" });
+        const abs = Math.abs(seconds);
+        if (abs < 60) return fmt.format(0, "second");
+        if (abs < 3600) return fmt.format(Math.round(seconds / 60), "minute");
+        if (abs < 86400) return fmt.format(Math.round(seconds / 3600), "hour");
+        return fmt.format(Math.round(seconds / 86400), "day");
+      }
+
       function cameraName(id) {
         const m = String(id).match(/^(?:cam)?(\d+)$/);
-        if (m) return t("camera") + " " + m[1];
         const cam = cameraList.find(function (c) { return c.id === id; });
-        return cam ? cam.name : String(id);
+        // Names are typed by people, so they are escaped here, once, for every place that shows them.
+        if (cam && !/^Camera \d+$/.test(cam.name)) return esc(cam.name);
+        return m ? t("camera") + " " + m[1] : esc(id);
       }
 
       async function renderReports() {
         if (!hasPermission("view_reports")) return;
-        const body = document.getElementById("reportsBody");
+        const cards = document.getElementById("reportCards");
         try {
           const incidents = await getIncidents();
-          body.innerHTML = "";
+          cards.innerHTML = "";
           if (incidents.length === 0) {
-            body.innerHTML = `<tr><td colspan="6" class="empty">${t("noReports")}</td></tr>`;
+            cards.innerHTML = `<p class="muted-text">${t("noReports")}</p>`;
             return;
           }
           incidents.forEach(function (inc) {
             const types = Object.keys(inc.types).map(function (k) {
               return t(k) + (inc.types[k] > 1 ? " ×" + inc.types[k] : "");
             }).join("، ");
-            const row = document.createElement("tr");
-            row.innerHTML =
-              `<td>#${inc.id}</td>` +
-              `<td>${formatDateTime(inc.date, inc.time)}</td>` +
-              `<td>${cameraName(inc.camera)}</td>` +
-              `<td>${types}</td>` +
-              `<td><span class="chip ${inc.severity}">${t(inc.severity)}</span></td>` +
-              `<td><button class="pdf-btn" data-id="${inc.id}">${t("downloadPdf")}</button></td>`;
-            body.appendChild(row);
+            cards.appendChild(reportCard(inc, types));
           });
         } catch (e) {
           if (e.status === 401) return logout();
-          body.innerHTML = `<tr><td colspan="6" class="empty">${t("apiError")}</td></tr>`;
+          cards.innerHTML = `<p class="muted-text">${t("apiError")}</p>`;
         }
       }
 
-      let biUrl = null;
-      async function loadBiReport() {
-        if (!hasPermission("view_reports")) return;
-        const msg = document.getElementById("biMessage");
-        msg.textContent = t("loading");
-        try {
-          biUrl = await getBiReportUrl();
-          if (!biUrl) {
-            msg.textContent = t("biNotExported");
-            return;
-          }
-          const frame = document.getElementById("biFrame");
-          frame.src = biUrl + "#navpanes=0&view=FitH";
-          frame.hidden = false;
-          document.getElementById("biOpen").hidden = false;
-          msg.textContent = "";
-        } catch (e) {
-          if (e.status === 401) return logout();
-          msg.textContent = t("apiError");
-        }
+      function reportCard(inc, types) {
+        const d = new Date(inc.date + "T" + inc.time);
+        const card = document.createElement("div");
+        card.className = "report-card " + inc.severity;
+        card.innerHTML =
+          `<div class="rc-text"><b>${types}${inc.simulated ? ` <span class="demo-tag">${t("demo")}</span>` : ""}</b>` +
+          `<span>${cameraName(inc.camera)} · ${d.toLocaleTimeString(uiLocale(), { hour: "numeric", minute: "2-digit" })}</span>` +
+          `<span>#${inc.id} · ${d.toLocaleDateString(uiLocale(), { weekday: "long", day: "numeric", month: "long" })}</span></div>` +
+          `<button class="pdf-btn rc-pdf" data-id="${inc.id}"><svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 11v6M9 14l3 3 3-3"/></svg>${t("downloadPdf")}</button>`;
+        return card;
       }
-      document.getElementById("biOpen").addEventListener("click", function () {
-        if (biUrl) window.open(biUrl, "_blank");
-      });
 
-      document.getElementById("reportsBody").addEventListener("click", async function (e) {
+      // PDF button on each report card.
+      document.querySelector('[data-view="reports"]').addEventListener("click", async function (e) {
         const btn = e.target.closest(".pdf-btn");
         if (!btn) return;
         btn.disabled = true;
@@ -614,35 +997,45 @@
       }
 
       function renderKpis(stats) {
-        document.getElementById("statCameras").textContent =
-          pad2(cameraList.filter(function (c) { return c.active; }).length);
+        const online = cameraList.filter(function (c) { return c.online; }).length;
+        const cams = cameraList.length ? online + "/" + cameraList.length : "0";
+        // No people seen yet today means there is no score yet: say so instead of showing a bare dash.
+        const score = stats.safety_index === null ? "-" : Math.round(stats.safety_index * 100) + "%";
+        document.getElementById("statCameras").textContent = cams;
         document.getElementById("statAlerts").textContent = pad2(stats.active_alerts);
         document.getElementById("statViolations").textContent = pad2(stats.violations);
-        document.getElementById("statCompliance").textContent =
-          stats.safety_index === null ? "-" : Math.round(stats.safety_index * 100) + "%";
+        document.getElementById("statCompliance").textContent = score;
+        document.getElementById("statCompliancePeriod").dataset.i18n = stats.safety_index === null ? "noWorkersToday" : "today";
+        document.getElementById("statCompliancePeriod").textContent = t(document.getElementById("statCompliancePeriod").dataset.i18n);
+        document.getElementById("todayViolations").textContent = stats.violations;
+        document.getElementById("todayCompliance").textContent = score;
+        document.getElementById("todayCameras").textContent = cams;
       }
 
       function renderCameras() {
         const list = document.getElementById("cameraList");
         list.innerHTML = "";
+        document.querySelector('[data-i18n="tapCamera"]').classList.toggle("no-cams", cameraList.length === 0);
         if (cameraList.length === 0) {
-          list.innerHTML = `<p class="muted-text">${t("noCameras")}</p>`;
+          list.innerHTML = emptyState("cameras");
           return;
         }
         cameraList.forEach(function (c) {
-          const item = document.createElement("button");
-          item.className = "camera-item" + (c.id === selectedCamera ? " selected" : "");
-          const seen = c.last_seen ? tsDateTime(c.last_seen) : t("never");
+          // Live video needs view_alerts (the server refuses it otherwise), so for other roles a camera is a status card, not a button.
+          const canWatch = hasPermission("view_alerts");
+          const item = document.createElement(canWatch ? "button" : "div");
+          item.className = "camera-item" + (!canWatch ? " static" : c.id === selectedCamera ? " selected" : "");
+          const seen = c.last_seen ? timeAgo(c.last_seen) : t("never");
           item.innerHTML =
             `<div class="cam-thumb"><svg viewBox="0 0 24 24"><path d="M3 8a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM16 10l5-3v10l-5-3"/></svg></div>` +
             `<div class="cam-text"><b><i class="dot ${c.online ? "on" : ""}"></i>${cameraName(c.id)}</b>` +
-            `<span>${c.location || t("lastSeen") + ": " + seen}</span></div>` +
+            `<span title="${c.last_seen ? tsDateTime(c.last_seen) : ""}">${c.location ? c.location + " · " : ""}${t("lastSeen")}: ${seen}</span></div>` +
             `<span class="cam-status ${c.online ? "on" : ""}">${t(c.online ? "cameraOnline" : "cameraIdle")}</span>`;
-          item.addEventListener("click", function () {
+          if (canWatch) item.addEventListener("click", function () {
             selectedCamera = c.id;
             renderCameras();
             renderLive();
-            showView("overview");
+            showView("overview", true);
           });
           list.appendChild(item);
           if (c.last_snapshot_url && hasPermission("view_alerts")) {
@@ -703,7 +1096,7 @@
           return a.snapshot_url && (selectedCamera === null || a.camera_id === selectedCamera);
         });
         if (liveVideoActive()) {
-          document.getElementById("liveTitle").textContent = cameraName(liveCamera()) + " · " + t("liveVideo");
+          document.getElementById("liveTitle").innerHTML = cameraName(liveCamera()) + " · " + t("liveVideo");
           caption.innerHTML = alert && alert.violation
             ? `${t("latestFrame")}: <span class="chip ${alert.severity}">${t(alert.severity)}</span> ` +
               `${t(alert.violation)} · ${tsTime(alert.ts)}`
@@ -718,7 +1111,7 @@
           (selectedCamera !== null ? cameraName(selectedCamera) + " · " : "") + t("latestFrame");
         if (!alert) {
           liveSnapshot = null;
-          frame.innerHTML = `<p class="muted-text">${t("noFrameYet")}</p>`;
+          frame.innerHTML = emptyState("frame");
           caption.textContent = "";
           return;
         }
@@ -733,7 +1126,7 @@
           frame.innerHTML = "";
           frame.appendChild(img);
         } catch (e) {
-          frame.innerHTML = `<p class="muted-text">${t("noFrameYet")}</p>`;
+          frame.innerHTML = emptyState("frame");
         }
       }
       document.getElementById("liveExpand").addEventListener("click", function () {
@@ -745,6 +1138,31 @@
         if (img) openFrame(img.src);
       });
 
+      const ALERT_STATUSES = ["new", "acknowledged", "investigating", "resolved"];
+
+      // The same four statuses as the mobile app; a change shows there at once.
+      function statusPicker(a) {
+        const status = a.status || "acknowledged";
+        if (!hasPermission("manage_alerts")) return `<span class="ack-done">${t("status_" + status)}</span>`;
+        return `<select class="status-pick ${status}" data-status="${a.alert_id}" aria-label="${t("status")}">` +
+          ALERT_STATUSES.map(function (s) {
+            return `<option value="${s}"${s === status ? " selected" : ""}>${t("status_" + s)}</option>`;
+          }).join("") + `</select>`;
+      }
+
+      document.addEventListener("change", async function (e) {
+        const pick = e.target.closest("[data-status]");
+        if (!pick) return;
+        pick.disabled = true;
+        try {
+          await setAlertStatus(pick.dataset.status, pick.value);
+        } catch (err) {
+          if (err.status === 401) return logout();
+          alert(t("apiError"));
+        }
+        renderAll();
+      });
+
       function alertCard(a, withDate) {
         const card = document.createElement("div");
         card.className = "alert-card " + a.severity + (a.acknowledged ? " seen" : "") +
@@ -752,9 +1170,13 @@
         card.innerHTML =
           `<div class="ac-thumb"></div>` +
           `<div class="ac-text"><span class="chip ${a.severity}">${t(a.severity)}</span>` +
-          `<b>${t(a.violation)}</b><span>${cameraName(a.camera_id)} · ${withDate ? tsDateTime(a.ts) : tsTime(a.ts)}` +
+          (a.simulated ? `<span class="demo-tag" title="${t("demoHintEvent")}">${t("demo")}</span>` : "") +
+          `<b>${t(a.violation)}</b>` +
+          `<small class="ac-who">${a.worker ? esc(a.worker.name) + " #" + esc(a.worker.employee_id) : t("workerNotIdentified")}` +
+          `${a.zone ? " · " + esc(a.zone) : ""}</small>` +
+          `<span>${cameraName(a.camera_id)} · ${withDate ? tsDateTime(a.ts) : tsTime(a.ts)}` +
           `${a.end_ts ? "" : " · " + t("ongoing")}</span></div>` +
-          `<div class="ac-ack">${a.acknowledged ? `<span class="ack-done" title="${t("acknowledged")}">✓</span>` :
+          `<div class="ac-ack">${a.acknowledged ? statusPicker(a) :
             `<button class="ack-big" data-ack="${a.alert_id}" title="${t("ack")}">✓ ${t("ackShort")}</button>`}</div>`;
         if (a.snapshot_url) {
           frameImg(a.snapshot_url, "", 160).then(function (img) {
@@ -764,10 +1186,26 @@
         return card;
       }
 
+      // What to show instead of an empty space: an icon, a short title and one line on what will appear there.
+      const EMPTY_STATES = {
+        alerts: { tone: "ok", icon: '<path d="M12 2l8 3v6c0 5-3.5 9-8 11-4.5-2-8-6-8-11V5z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>', title: "noAlertsTitle", sub: "noAlertsSub" },
+        open: { tone: "ok", icon: '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l3 3 5-6"/>', title: "allAcknowledged" },
+        high: { tone: "ok", icon: '<path d="M12 2l8 3v6c0 5-3.5 9-8 11-4.5-2-8-6-8-11V5z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>', title: "noHighAlerts" },
+        medium: { tone: "ok", icon: '<path d="M12 2l8 3v6c0 5-3.5 9-8 11-4.5-2-8-6-8-11V5z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>', title: "noMediumAlerts" },
+        cameras: { tone: "muted", icon: '<rect x="2" y="6" width="14" height="12" rx="2"/><path d="M16 10l6-3v10l-6-3"/>', title: "noCameras", sub: "noCamerasSub" },
+        frame: { tone: "muted", icon: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/>', title: "noFrameYet", sub: "noFrameSub" },
+      };
+
+      function emptyState(kind) {
+        const e = EMPTY_STATES[kind];
+        return `<div class="empty-state"><span class="es-icon ${e.tone}"><svg viewBox="0 0 24 24">${e.icon}</svg></span>` +
+               `<b>${t(e.title)}</b>${e.sub ? `<small>${t(e.sub)}</small>` : ""}</div>`;
+      }
+
       function fillAlertCards(box, alerts, withDate) {
         box.innerHTML = "";
         if (alerts.length === 0) {
-          box.innerHTML = `<p class="muted-text">${t("noAlerts")}</p>`;
+          box.innerHTML = emptyState("alerts");
           return;
         }
         alerts.forEach(function (a) { box.appendChild(alertCard(a, withDate)); });
@@ -777,9 +1215,59 @@
         fillAlertCards(document.getElementById("alertCards"), latestAlerts.slice(0, 4), false);
       }
 
-      function renderAlertTable() {
-        fillAlertCards(document.getElementById("alertsList"), latestAlerts, true);
+      const ALERT_FILTERS = {
+        all: function () { return true; },
+        open: function (a) { return !a.acknowledged; },
+        high: function (a) { return a.severity === "high"; },
+        medium: function (a) { return a.severity === "medium"; },
+      };
+      let alertFilter = "all";
+
+      function localDay(ts) {
+        const d = new Date(ts);
+        return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate();
       }
+
+      function dayHeading(ts) {
+        const today = new Date();
+        const yesterday = new Date(today.getTime() - 864e5);
+        if (localDay(ts) === localDay(today)) return t("today");
+        if (localDay(ts) === localDay(yesterday)) return t("yesterday");
+        return new Date(ts).toLocaleDateString(uiLocale(), { weekday: "long", day: "numeric", month: "long" });
+      }
+
+      // Alerts page: chips filter the list (each shows its count), and the list is split by day, newest first.
+      function renderAlertTable() {
+        document.querySelectorAll("#alertFilters .fchip").forEach(function (chip) {
+          chip.classList.toggle("active", chip.dataset.filter === alertFilter);
+          chip.querySelector("i").textContent = latestAlerts.filter(ALERT_FILTERS[chip.dataset.filter]).length;
+        });
+        const box = document.getElementById("alertsList");
+        const shown = latestAlerts.filter(ALERT_FILTERS[alertFilter]);
+        box.innerHTML = "";
+        if (shown.length === 0) {
+          box.innerHTML = emptyState(alertFilter === "all" || latestAlerts.length === 0 ? "alerts" : alertFilter);
+          return;
+        }
+        let lastDay = null;
+        shown.forEach(function (a) {
+          if (localDay(a.ts) !== lastDay) {
+            lastDay = localDay(a.ts);
+            const head = document.createElement("h3");
+            head.className = "day-head";
+            head.textContent = dayHeading(a.ts);
+            box.appendChild(head);
+          }
+          box.appendChild(alertCard(a, false));
+        });
+      }
+
+      document.getElementById("alertFilters").addEventListener("click", function (e) {
+        const chip = e.target.closest(".fchip");
+        if (!chip) return;
+        alertFilter = chip.dataset.filter;
+        renderAlertTable();
+      });
 
       document.addEventListener("click", async function (e) {
         const btn = e.target.closest("[data-ack]");
@@ -866,16 +1354,106 @@
           try {
             await Promise.all([renderAll(), renderCharts(), renderReports()]);
           } finally {
+            document.body.classList.remove("loading"); // first data is in (or failed): placeholders go away
             refreshRunning = false;
             if (refreshQueued) { refreshQueued = false; refreshAll(); }
           }
         }, delay);
       }
 
+      // Text size: the whole app is scaled (text, icons, buttons), so a bigger size keeps the same layout, just larger.
+      function renderSizePicker() {
+        const size = document.documentElement.dataset.size || "m";
+        const picker = document.getElementById("sizePicker");
+        picker.setAttribute("aria-label", t("textSize"));
+        picker.querySelectorAll("button").forEach(function (b) {
+          b.setAttribute("aria-pressed", String(b.dataset.size === size));
+          b.title = t(b.dataset.i18nTitle);
+          b.setAttribute("aria-label", t(b.dataset.i18nTitle));
+        });
+      }
+      document.getElementById("sizePicker").addEventListener("click", function (e) {
+        const btn = e.target.closest("button[data-size]");
+        if (!btn) return;
+        document.documentElement.dataset.size = btn.dataset.size;
+        try { localStorage.setItem("textSize", btn.dataset.size); } catch (err) {}
+        renderSizePicker();
+        placeLamp();
+        setChartTheme(); // chart fonts follow the text size
+        renderCharts();
+      });
+
       function renderThemeRow() {
         document.getElementById("themeRow").setAttribute("aria-checked",
           String(document.documentElement.dataset.theme === "dark"));
       }
+
+      // A high-severity violation beeps twice and vibrates the phone, so a supervisor notices it without watching the screen.
+      // Browsers only allow sound after the person has touched the page once, so the audio is unlocked on the first tap.
+      let soundOn = localStorage.getItem("alertSound") !== "off";
+      // Vibration is its own switch, so a supervisor can keep the phone silent and still feel an alert.
+      let vibrateOn = localStorage.getItem("alertVibrate") !== "off";
+      let audioCtx = null;
+      document.addEventListener("pointerdown", function () {
+        try {
+          if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+          if (audioCtx.state === "suspended") audioCtx.resume();
+        } catch (e) {}
+      });
+
+      function buzz() {
+        const tapped = !navigator.userActivation || navigator.userActivation.hasBeenActive;
+        // Three long pulses, in step with the siren.
+        if (navigator.vibrate && tapped) navigator.vibrate([450, 150, 450, 150, 450]);
+      }
+
+      function alarm() {
+        if (vibrateOn) buzz();
+        if (!soundOn || !audioCtx || audioCtx.state !== "running") return;
+        // A short siren: high-low three times (about 1.5 s), loud enough to hear on a noisy site.
+        const start = audioCtx.currentTime;
+        for (let i = 0; i < 6; i++) {
+          const at = start + i * 0.25;
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = "square";
+          osc.frequency.value = i % 2 === 0 ? 988 : 740;
+          gain.gain.setValueAtTime(0.0001, at);
+          gain.gain.exponentialRampToValueAtTime(0.5, at + 0.02);
+          gain.gain.setValueAtTime(0.5, at + 0.2);
+          gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.24);
+          osc.connect(gain).connect(audioCtx.destination);
+          osc.start(at);
+          osc.stop(at + 0.25);
+        }
+      }
+
+      function renderSoundRow() {
+        document.getElementById("soundRow").setAttribute("aria-checked", String(soundOn));
+        const vibrateRow = document.getElementById("vibrateRow");
+        if (vibrateRow) vibrateRow.setAttribute("aria-checked", String(vibrateOn));
+      }
+
+      // Phones that cannot vibrate from a web page (iPhone) don't get a switch that would do nothing.
+      if (!("vibrate" in navigator)) document.getElementById("vibrateRow").remove();
+      else document.getElementById("vibrateRow").addEventListener("click", function () {
+        vibrateOn = !vibrateOn;
+        try { localStorage.setItem("alertVibrate", vibrateOn ? "on" : "off"); } catch (e) {}
+        renderSoundRow();
+        if (vibrateOn) buzz();
+      });
+
+      document.getElementById("soundRow").addEventListener("click", function () {
+        soundOn = !soundOn;
+        try { localStorage.setItem("alertSound", soundOn ? "on" : "off"); } catch (e) {}
+        renderSoundRow();
+        if (soundOn) {
+          const keepVibrate = vibrateOn;
+          vibrateOn = false;
+          alarm();
+          vibrateOn = keepVibrate;
+        }
+      });
 
       document.getElementById("themeRow").addEventListener("click", function () {
         const theme = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
@@ -889,8 +1467,12 @@
       function renderTexts() {
         document.getElementById("viewTitle").textContent = t(VIEW_TITLES[currentView]);
         renderThemeRow();
+        renderSizePicker();
+        renderSoundRow();
+        renderPasswordView();
         renderStatus();
         renderUser();
+        placeLamp();
       }
 
       document.addEventListener("langchange", function () {
@@ -906,12 +1488,11 @@
         refreshAll();
       });
 
-      showView(location.hash.slice(1));
+      showView(viewFromUrl());
       renderTexts();
       if (hasPermission("check_image")) checkModel();
       renderUsers();
       refreshAll();
-      loadBiReport();
       setInterval(function () { if (!document.hidden) refreshAll(); }, 30000);
       document.addEventListener("visibilitychange", function () { if (!document.hidden) refreshAll(); });
 
@@ -919,6 +1500,11 @@
         liveVideo = connectLiveVideo(liveCamera(), showLiveVideoFrame, logout);
         connectAlerts(function (msg) {
           if (msg.type === "violation" || msg.type === "violation_update") newAlertIds.add(msg.alert_id);
+          if (msg.severity === "high") {
+            // Beep for a new high alert, or when a person's alert becomes high (e.g. no vest -> no helmet and no vest).
+            const known = latestAlerts.find(function (x) { return x.alert_id === msg.alert_id; });
+            if (msg.type === "violation" || (msg.type === "violation_update" && known && known.severity !== "high")) alarm();
+          }
           showLiveMessage(msg);
           refreshAll();
           setTimeout(function () {
@@ -929,6 +1515,7 @@
           }, 5000);
         }, logout, function (connected) {
           liveConnected = connected;
+          liveKnown = true;
           renderStatus();
         });
       } else {

@@ -31,12 +31,27 @@ This repo has no `runs/` folder, so **always set `SAFESIGHT_WEIGHTS`** to the tr
 `api/class_conf.json` holds one threshold per class (`default` for the rest). They were measured on validation + independent real-world test sets; re-derive them after every retrain. `SAFESIGHT_CONF` overrides the default, `SAFESIGHT_CLASS_CONF` points to another file.
 Uploaded photos are rotated upright using their EXIF tag before detection, so boxes line up with what the browser shows.
 
-## Accounts and permissions
-The account list is `api/seed_users.json` if it exists, otherwise `api/seed_users.example.json` (test accounts). Every time the API starts it syncs the database with that file: new accounts are added, changed names/roles/passwords are applied, and accounts removed from the file are deleted. So to add, remove or change an account, edit the file and restart the API. Passwords are stored only as bcrypt hashes in `api/safesight.db`.
+## Accounts, companies and permissions
+Every person, camera, zone, alert and picture belongs to one company. The server takes the company from the signed-in account, or from the camera's key, never from the request; another company's items answer 404.
 
-The API follows `docs/api_contracts.md` (the contract between the live pipeline, this backend and the dashboard). All REST paths start with `/api`; the WebSocket is `/ws/alerts`.
+- **Managers** (`users`): email or username + password, `POST /api/auth/login`. The app also sends the chosen `company`; when it is not the account's own, the answer is the same as for a wrong password. Roles and what each may do: `ROLE_PERMISSIONS` in `api/auth.py`.
+- **Workers** (`workers`): company code + employee ID + password, `POST /api/auth/worker/login`. A worker can only use `/api/me/*`, notifications and their own pictures.
+- **Main company:** existing data is moved into it on the first start (name it with `SAFESIGHT_COMPANY_CODE` and `SAFESIGHT_COMPANY_NAME`). Its accounts come from `api/seed_users.json` or `SAFESIGHT_SEED_USERS`. The public example file is **not** used by itself any more.
+- **Another real company:** `python -m tools.add_company CODE "Name" manager@company.com "Manager"` prints a temporary password and the camera key once.
+- **Demo companies:** `run_demo.bat` (`SAFESIGHT_DEMO=1`). Everything simulated is stored with `source = demo` and shown as DEMO on the website, in the app and in PDFs.
 
-Every endpoint except `/api/health`, `/api/translate`, `/api/auth/*` and `/api/ingest/*` needs `Authorization: Bearer <token>` from `/api/auth/login`. Sessions expire after 30 minutes without requests. What each role may do is `ROLE_PERMISSIONS` in `api/auth.py` (keep `Frontend/auth.js` in sync for mock mode).
+`GET /api/auth/companies` (public) lists demo companies only, for the sign-in pages.
+
+Passwords are bcrypt hashes. The access token lasts 15 minutes; `POST /api/auth/refresh` swaps the refresh token for a new pair, and using an old refresh token again ends the session. The database holds only hashes of tokens. A website session ends after 30 idle minutes or 12 hours, an app session after 7 idle days or 30 days. Five wrong passwords block that account from that address for 5 minutes. A temporary password must be replaced at the first sign-in.
+
+| Setting | Meaning |
+|---|---|
+| `SAFESIGHT_INGEST_KEY` | the main company's camera key (`X-API-Key`) |
+| `SAFESIGHT_CORS_ORIGINS` | other websites allowed to call the API, comma-separated (default: none) |
+| `SAFESIGHT_IP_HEADER` | header with the visitor's address behind a proxy you trust, used for the sign-in limits |
+| `SAFESIGHT_DEMO`, `SAFESIGHT_DEMO_PASSWORD` | demo companies; one password for all of them |
+
+Everything except `/api/health`, `/api/translate`, sign-in, refresh, password reset and `/api/ingest/*` needs `Authorization: Bearer <token>`.
 
 Forgot password: there is no email server yet, so `/api/auth/forgot-password` prints the reset link in the server console. Set `SAFESIGHT_FRONTEND_URL` if the Frontend is not served at `http://127.0.0.1:5500/Frontend`.
 
@@ -86,6 +101,19 @@ Close code 4401 = not signed in / expired (the dashboard logs out), 4403 = the r
 | POST | `/api/auth/logout`, `/api/auth/forgot-password`, `/api/auth/reset-password`; GET `/api/auth/me` | - | as before |
 | GET | `/api/health` | - | loaded weights and class names |
 
+Added for companies, workers and the app (the full list with its fields is at `/docs` on a running server):
+
+| Path | Permission | What |
+|---|---|---|
+| `/api/me/profile`, `/api/me/violations[/{id}]` | `view_own` | the worker's own job, equipment and violations |
+| `/api/notifications`, `/{id}/read`, `/read-all` | signed in | in-app notification history |
+| `/api/alerts` filters, `/api/alerts/{id}`, `PATCH` (status, note), `PUT /{id}/worker` | `view_alerts` / `manage_alerts` | statuses: `new`, `acknowledged`, `investigating`, `resolved` |
+| `/api/workers...` | `view_workers` / `manage_workers` | workers and temporary passwords |
+| `/api/company`, `/api/job-roles`, `/api/zones`, `PATCH /api/cameras/{id}` | view: `view_stats`, change: `manage_company` | company setup |
+| `/api/users...` | `view_users` / `manage_users` | manager accounts |
+| `/api/activity` | `view_stats` | mixer trucks, vehicles and wheelbarrows seen |
+| `POST /api/demo/scenarios` | `manage_alerts`, demo companies only | makes a simulated event |
+
 Severity: `no_helmet` and `no_helmet_no_vest` high, `no_vest` medium (`chain_open` high is still accepted for the old demo model).
 
 ## Database tables (as in the contract)
@@ -111,6 +139,6 @@ Arabic needs a font with Arabic letters; by default `C:\Windows\Fonts\arial.ttf`
 The site texts are written in English only (`Frontend/i18n.js`). Arabic comes from local MarianMT models (`Helsinki-NLP/opus-mt-en-ar` and `opus-mt-ar-en`) through `POST /api/translate` (`{texts, source, target}`, no login needed, en<->ar only). The models download once into the Hugging Face cache (~600 MB) and then run offline, on the GPU if there is one.
 
 - Every translation is stored in the `translations` table, so a text is translated only once; the browser also keeps them in localStorage.
-- Wrong translations are corrected in `api/translation_fixes.json` (exact English text -> correct Arabic). A fix always wins over the model; restart the API after editing. If a correction does not show in the browser, clear the site's localStorage (key `i18n_cache_ar_v3`).
+- Wrong translations are corrected in `api/translation_fixes.json` (exact English text -> correct Arabic). A fix always wins over the model; restart the API after editing. If a correction does not show in the browser, clear the site's localStorage (key `i18n_cache_ar_v16`).
 - If the API is down, texts without a stored translation show in English.
 - Set `SAFESIGHT_TRANSLATE=0` to skip loading the models at start-up (they then load on the first request).

@@ -15,7 +15,7 @@ const translations = {
     show: "Show",
     hide: "Hide",
     forgotPassword: "Forgot password?",
-    demoHint: "Demo mode: test accounts are in MOCK_USERS in api.js",
+    demoHint: "Demo mode: any email and password signs in",
     resetTitle: "Reset your password",
     resetIntro: "Enter your email and we'll send you a link to set a new password.",
     sendResetLink: "Send link",
@@ -54,6 +54,33 @@ const translations = {
     openViolations: "Open violations",
     siteSafe: "Site is safe · no open violations",
     tapToView: "Tap to view",
+    today: "Today",
+    now: "Now",
+    camerasLive: "Cameras live",
+    noWorkersToday: "No workers seen yet today",
+    yesterday: "Yesterday",
+    all: "All",
+    openAlerts: "Open",
+    alertSound: "Alert sound",
+    vibration: "Vibration",
+    alertsPaused: "Alerts paused",
+    noServer: "No connection to the server",
+    noInternet: "No internet connection",
+    reconnecting: "Reconnecting…",
+    connectionRestored: "Connection restored",
+    connecting: "Connecting…",
+    textSize: "Text size",
+    sizeSmall: "Small",
+    sizeNormal: "Normal",
+    sizeLarge: "Large",
+    sizeLargest: "Largest",
+    noAlertsTitle: "No violations",
+    noAlertsSub: "The site is safe. New violations show up here right away.",
+    allAcknowledged: "All alerts have been reviewed",
+    noHighAlerts: "No high-risk alerts",
+    noMediumAlerts: "No medium-risk alerts",
+    noCamerasSub: "Cameras show up here once the system on site starts sending.",
+    noFrameSub: "The latest violation snapshot will show here.",
     safetyAnalytics: "Safety analytics",
     violationsLabel: "Violations",
     topViolations: "Top violations",
@@ -84,10 +111,6 @@ const translations = {
     chartCompliance: "PPE compliance per day",
     noChartData: "No violations recorded in this period yet. The charts fill in as the camera and model detect violations.",
     reports: "Violation reports",
-    biReport: "Power BI report",
-    openFullScreen: "Open full screen",
-    loading: "Loading...",
-    biNotExported: "No report yet. Export it from Power BI (File > Export > Export to PDF) and save it as powerbi/AI_SafeSight_CHV.pdf",
     reportsIntro: "A report is created automatically for every image with a violation. Click PDF to open it in the current language.",
     reportNo: "Report No.",
     dateTime: "Date & time",
@@ -95,6 +118,44 @@ const translations = {
     noReports: "No reports yet",
     name: "Name",
     role: "Role",
+    addUser: "Add user",
+    editUser: "Edit user",
+    usersIntro: "Add the people who use the dashboard and choose what each one can see.",
+    usersReadOnly: "Only a project manager can add or change accounts.",
+    you: "You",
+    mainAccount: "Main account",
+    mainAccountHint: "Set in the server settings on Render",
+    accountOff: "Turned off",
+    needsNewPassword: "Has not set a password yet",
+    edit: "Edit",
+    tempPassword: "Temporary password",
+    turnOff: "Turn off",
+    turnOn: "Turn on",
+    deleteUser: "Delete",
+    confirmDeleteUser: "Delete this account? This cannot be undone.",
+    confirmTurnOff: "Turn off this account? They will be signed out and cannot sign in until you turn it on again.",
+    confirmTempPassword: "Make a new temporary password? Their current password will stop working.",
+    roleHint_project_manager: "Sees everything and manages accounts",
+    roleHint_hse: "Alerts, cameras, analytics, reports and image check",
+    roleHint_site_engineer: "Alerts, cameras, analytics and image check",
+    roleHint_hr_manager: "Camera status, analytics and users, no live video",
+    save: "Save",
+    cancel: "Cancel",
+    giveTempPassword: "Give this password to the person",
+    tempPasswordNote: "They will choose their own password the first time they sign in. It will not be shown again.",
+    copy: "Copy",
+    copied: "Copied",
+    done: "Done",
+    emailTaken: "This email already has an account",
+    nameRequired: "Please enter the name",
+    changePassword: "Change password",
+    currentPassword: "Current password",
+    mustChangeTitle: "Choose your own password",
+    mustChangeSub: "You signed in with a temporary password. Choose a new one to continue.",
+    passwordUpdated: "Your password was changed",
+    wrongCurrentPassword: "The current password is wrong",
+    samePassword: "Choose a password different from the current one",
+    accountDisabled: "This account is turned off. Ask your manager.",
     role_project_manager: "Project Manager",
     role_hse: "HSE Officer",
     role_site_engineer: "Site Engineer",
@@ -128,7 +189,21 @@ const translations = {
     mixer_truck: "Mixer truck",
     vehicle_other: "Vehicle",
     chain_closed: "Chain closed",
-    chain_open: "Chain open"
+    chain_open: "Chain open",
+    emailOrUsername: "Email or username",
+    tooManyAttempts: "Too many attempts. Wait 5 minutes and try again.",
+    restricted_zone: "Restricted area entry",
+    danger_zone: "Dangerous area entry",
+    demo: "DEMO",
+    demoHintEvent: "Simulated event, not a camera detection",
+    demoCompany: "Demo company with simulated data",
+    demoCamera: "Demo camera, not connected",
+    status_new: "New",
+    status_acknowledged: "Acknowledged",
+    status_investigating: "Under investigation",
+    status_resolved: "Resolved",
+    workerNotIdentified: "Worker not identified",
+    passwordRules: "Use at least 8 characters with a letter and a number",
   }
 };
 
@@ -137,8 +212,8 @@ const FIXED = {
   en: {},
 };
 
-const I18N_DEFAULT_API = "http://127.0.0.1:8000";
-const CACHE_KEY = "i18n_cache_ar_v4";
+const I18N_DEFAULT_API = location.protocol === "file:" || location.port === "5500" ? "http://127.0.0.1:8000" : location.origin;
+const CACHE_KEY = "i18n_cache_ar_v16";
 
 let arCache = {};
 try {
@@ -207,17 +282,37 @@ function setLang(lang) {
   document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
   applyTexts();
 
-  if (lang === "ar") {
-    setTimeout(function () {
-      loadArabic()
-        .then(function (changed) {
-          if (changed && currentLang === "ar") applyTexts();
-        })
-        .catch(function () {
-        });
-    }, 0);
-  }
+  clearTimeout(arRetryTimer);
+  arRetryDelay = 2000;
+  if (lang === "ar") arRetryTimer = setTimeout(loadArabicWithRetry, 0);
 }
+
+// If the server does not answer (still starting, slow or no network), the page shows English for now and keeps
+// trying in the background, waiting longer each time (2 s, 4 s, ... up to 30 s), until the Arabic texts arrive.
+let arRetryTimer = null;
+let arRetryDelay = 2000;
+
+function loadArabicWithRetry() {
+  arRetryTimer = null;
+  loadArabic()
+    .then(function (changed) {
+      arRetryDelay = 2000;
+      if (changed && currentLang === "ar") applyTexts();
+    })
+    .catch(function () {
+      if (currentLang !== "ar") return;
+      arRetryTimer = setTimeout(loadArabicWithRetry, arRetryDelay);
+      arRetryDelay = Math.min(arRetryDelay * 2, 30000);
+    });
+}
+
+// Back online: try now instead of waiting out the current delay.
+window.addEventListener("online", function () {
+  if (currentLang !== "ar") return;
+  clearTimeout(arRetryTimer);
+  arRetryDelay = 2000;
+  loadArabicWithRetry();
+});
 
 function toggleLang() {
   setLang(currentLang === "ar" ? "en" : "ar");

@@ -156,3 +156,11 @@ All need `Authorization: Bearer <login token>`.
 | GET | `/api/analytics?days=7` | *(added)* the chart series the dashboard needs in one call |
 
 `from`/`to` are dates (`2026-11-23`, default today) or ISO times.
+
+## Companies, zones and simulated data *(added)*
+
+- `X-API-Key` decides the company. Camera ids stay `cam1`, `cam2`... inside each company.
+- `POST /api/ingest/tracks` may also carry `people: [{track_id, bbox}]` and `frame_size: [width, height]`. The server then checks the zones: feet inside a zone start a `restricted_zone` or `danger_zone` event. The camera cannot tell who is authorised, so every entry is reported.
+- `POST /api/ingest/activity` counts `mixer_truck`, `vehicle_other` and `wheelbarrow`.
+- Test tools send `"simulated": true`; the event is stored with `source = demo` and shown as DEMO.
+- Access tokens last 15 minutes. When a socket closes with `4401`, refresh the token and reconnect.

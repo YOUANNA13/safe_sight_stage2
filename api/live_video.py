@@ -35,3 +35,7 @@ class LiveVideo:
     def live_cameras(self, max_age: float = 5.0) -> list[str]:
         now = time.time()
         return sorted(c for c, (_, _, t) in self.frames.items() if now - t <= max_age)
+
+    def latest(self, camera: str, max_age: float = 5.0) -> bytes | None:
+        frame = self.frames.get(camera)
+        return frame[1] if frame and time.time() - frame[2] <= max_age else None

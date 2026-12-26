@@ -4,23 +4,52 @@ const API_URL = location.protocol === "file:" || location.port === "5500"
   : location.origin;
 const API_BASE = API_URL + "/api";
 
-const VIOLATION_CLASSES = ["no_helmet", "no_vest", "no_helmet_no_vest", "chain_open"];
+const VIOLATION_CLASSES = ["no_helmet", "no_vest", "no_helmet_no_vest", "chain_open", "restricted_zone", "danger_zone"];
+
+// The access token lasts 15 minutes. When it has expired, the refresh token gets a new pair, once for all requests
+// that are waiting (a refresh token works only once). Resolves to true when the session goes on.
+let refreshing = null;
+function refreshSession() {
+  if (refreshing) return refreshing;
+  const session = getSession();
+  if (!session || !session.refresh_token) return Promise.resolve(false);
+  refreshing = fetch(API_BASE + "/auth/refresh", sendJson("POST", { refresh_token: session.refresh_token }))
+    .then(async function (res) {
+      if (res.status === 401) return false;
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const next = await res.json();
+      if (!getSession()) return false; // signed out in the meantime
+      saveSession(next);
+      return true;
+    })
+    .finally(function () { refreshing = null; });
+  return refreshing;
+}
+
+// fetch() with the signed-in account's token.
+async function authFetch(url, options) {
+  function send() {
+    const session = typeof getSession === "function" ? getSession() : null;
+    const headers = Object.assign({}, (options || {}).headers);
+    if (session) headers.Authorization = "Bearer " + session.token;
+    return fetch(url, Object.assign({}, options, { headers: headers }));
+  }
+  const res = await send();
+  const signingIn = url.indexOf("/auth/login") >= 0;
+  return res.status === 401 && !signingIn && (await refreshSession()) ? send() : res;
+}
 
 async function getJson(path, options) {
-  options = options || {};
-  const session = typeof getSession === "function" ? getSession() : null;
-  if (session) {
-    options.headers = Object.assign(
-      { Authorization: "Bearer " + session.token },
-      options.headers,
-    );
-  }
-  const res = await fetch(API_BASE + path, options);
+  const res = await authFetch(API_BASE + path, options);
   if (!res.ok) {
     const err = new Error("HTTP " + res.status);
     err.status = res.status;
+    try {
+      err.detail = (await res.json()).detail; // the server's reason, e.g. "The current password is wrong"
+    } catch (e) {}
     throw err;
   }
+  if (res.status === 204) return null;
   return res.json();
 }
 
@@ -30,47 +59,21 @@ function wait(ms) {
   });
 }
 
-const MOCK_USERS = [
-  {
-    email: "ziad@safesight.test",
-    password: "ziad2026",
-    name: "Ziad",
-    role: "project_manager",
-  },
-  {
-    email: "anna@safesight.test",
-    password: "anna2026",
-    name: "Anna HSE",
-    role: "hse",
-  },
-  {
-    email: "supervisor@safesight.test",
-    password: "george2026",
-    name: "George",
-    role: "site_engineer",
-  },
-  {
-    email: "hr@safesight.test",
-    password: "omar2026",
-    name: "Omar HR",
-    role: "hr_manager",
-  },
+// Demo mode (USE_MOCK) has no real accounts: any email and password signs in as a project manager.
+// No passwords live in this file: it is sent to everyone who opens the site.
+const MOCK_PEOPLE = [
+  { name: "Ziad", email: "ziad@safesight.test", role: "project_manager" },
+  { name: "Anna HSE", email: "anna@safesight.test", role: "hse" },
+  { name: "George", email: "supervisor@safesight.test", role: "site_engineer" },
+  { name: "Omar HR", email: "hr@safesight.test", role: "hr_manager" },
 ];
 
 async function login(email, password) {
   if (USE_MOCK) {
     await wait(500);
-    const user = MOCK_USERS.find(function (u) {
-      return u.email === email.trim().toLowerCase() && u.password === password;
-    });
-    if (!user) {
-      const err = new Error("invalid credentials");
-      err.code = "invalidCredentials";
-      throw err;
-    }
     return {
-      token: "mock-" + user.role,
-      user: { name: user.name, email: user.email, role: user.role },
+      token: "mock-project_manager",
+      user: { name: "Demo", email: email.trim().toLowerCase(), role: "project_manager" },
     };
   }
   try {
@@ -81,6 +84,8 @@ async function login(email, password) {
     });
   } catch (e) {
     if (e.status === 401) e.code = "invalidCredentials";
+    if (e.status === 403) e.code = "accountDisabled";
+    if (e.status === 429) e.code = "tooManyAttempts";
     throw e;
   }
 }
@@ -111,11 +116,34 @@ async function resetPassword(token, password) {
 
 async function getUsers() {
   if (USE_MOCK) {
-    return MOCK_USERS.map(function (u) {
-      return { name: u.name, email: u.email, role: u.role };
-    });
+    return MOCK_PEOPLE;
   }
   return getJson("/users");
+}
+
+function sendJson(method, body) {
+  return { method: method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+}
+
+// Project managers: accounts. Adding one or a new temporary password returns that password once.
+async function addUser(user) {
+  return getJson("/users", sendJson("POST", user));
+}
+
+async function editUser(id, changes) {
+  return getJson("/users/" + id, sendJson("PATCH", changes));
+}
+
+async function newTempPassword(id) {
+  return getJson("/users/" + id + "/temporary-password", { method: "POST" });
+}
+
+async function deleteUser(id) {
+  return getJson("/users/" + id, { method: "DELETE" });
+}
+
+async function changePassword(current, next) {
+  return getJson("/auth/change-password", sendJson("POST", { current_password: current, new_password: next }));
 }
 
 async function getAnalytics(days) {
@@ -176,6 +204,11 @@ async function ackAlert(alertId) {
   return getJson("/alerts/" + encodeURIComponent(alertId) + "/ack", { method: "POST" });
 }
 
+// status: new, acknowledged, investigating or resolved
+async function setAlertStatus(alertId, status) {
+  return getJson("/alerts/" + encodeURIComponent(alertId), sendJson("PATCH", { status: status }));
+}
+
 async function getIncidents() {
   if (USE_MOCK) {
     return [
@@ -191,10 +224,7 @@ async function openIncidentReport(id, lang) {
     alert("PDF reports need the real API (USE_MOCK = false)");
     return;
   }
-  const session = getSession();
-  const res = await fetch(API_BASE + "/incidents/" + id + "/report.pdf?lang=" + lang, {
-    headers: { Authorization: "Bearer " + session.token },
-  });
+  const res = await authFetch(API_BASE + "/incidents/" + id + "/report.pdf?lang=" + lang);
   if (!res.ok) {
     const err = new Error("HTTP " + res.status);
     err.status = res.status;
@@ -203,21 +233,6 @@ async function openIncidentReport(id, lang) {
   const url = URL.createObjectURL(await res.blob());
   window.open(url, "_blank");
   setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
-}
-
-async function getBiReportUrl() {
-  if (USE_MOCK) return null;
-  const session = getSession();
-  const res = await fetch(API_BASE + "/bi-report", {
-    headers: { Authorization: "Bearer " + session.token },
-  });
-  if (res.status === 404) return null;
-  if (!res.ok) {
-    const err = new Error("HTTP " + res.status);
-    err.status = res.status;
-    throw err;
-  }
-  return URL.createObjectURL(await res.blob());
 }
 
 async function getHealth() {
@@ -243,17 +258,22 @@ async function detectImage(file) {
   return getJson("/detect", { method: "POST", body: form });
 }
 
+// The server refused the access token: get a new one and connect again, or go to the sign-in page.
+function reconnectSignedIn(open, onExpired) {
+  refreshSession().then(function (ok) { ok ? open() : onExpired(); })
+    .catch(function () { setTimeout(open, 5000); }); // no connection right now
+}
+
 function connectAlerts(onMessage, onExpired, onStatus) {
   onStatus = onStatus || function () {};
   if (USE_MOCK) return onStatus(true);
-  const session = getSession();
-  if (!session) return;
+  if (!getSession()) return;
   const url = API_URL.replace(/^http/, "ws") + "/ws/alerts";
   let retry = 1000;
   function open() {
     const ws = new WebSocket(url);
     ws.onopen = function () {
-      ws.send(JSON.stringify({ token: session.token }));
+      ws.send(JSON.stringify({ token: (getSession() || {}).token }));
     };
     ws.onmessage = function (e) {
       const msg = JSON.parse(e.data);
@@ -264,7 +284,7 @@ function connectAlerts(onMessage, onExpired, onStatus) {
     };
     ws.onclose = function (e) {
       onStatus(false);
-      if (e.code === 4401) return onExpired();
+      if (e.code === 4401) return reconnectSignedIn(open, onExpired);
       if (e.code === 4403) return;
       setTimeout(open, retry);
       retry = Math.min(retry * 2, 30000);
@@ -277,15 +297,14 @@ function connectAlerts(onMessage, onExpired, onStatus) {
 // onFrame(objectUrl) gets a blob URL for an <img>; the previous URL is freed once the next frame is shown.
 function connectLiveVideo(camera, onFrame, onExpired) {
   if (USE_MOCK) return { setCamera: function () {} };
-  const session = getSession();
-  if (!session) return { setCamera: function () {} };
+  if (!getSession()) return { setCamera: function () {} };
   const url = API_URL.replace(/^http/, "ws") + "/ws/live";
   let ws = null, retry = 1000, prevUrl = null;
   function open() {
     ws = new WebSocket(url);
     ws.binaryType = "blob";
     ws.onopen = function () {
-      ws.send(JSON.stringify({ token: session.token, camera: camera }));
+      ws.send(JSON.stringify({ token: (getSession() || {}).token, camera: camera }));
     };
     ws.onmessage = function (e) {
       if (typeof e.data === "string") { retry = 1000; return; } // {"type": "ready"}
@@ -295,7 +314,7 @@ function connectLiveVideo(camera, onFrame, onExpired) {
       prevUrl = objectUrl;
     };
     ws.onclose = function (e) {
-      if (e.code === 4401) return onExpired();
+      if (e.code === 4401) return reconnectSignedIn(open, onExpired);
       if (e.code === 4403) return;
       setTimeout(open, retry);
       retry = Math.min(retry * 2, 30000);
@@ -318,9 +337,7 @@ function getSnapshotUrl(snapshotUrl, width) {
   // cache the promise, so the same picture shown in several places is downloaded once
   if (snapshotCache.has(src)) return snapshotCache.get(src);
   snapshotUrl = src;
-  const pending = fetch(API_URL + snapshotUrl, {
-    headers: { Authorization: "Bearer " + getSession().token },
-  }).then(async function (res) {
+  const pending = authFetch(API_URL + snapshotUrl).then(async function (res) {
     if (!res.ok) {
       const err = new Error("HTTP " + res.status);
       err.status = res.status;

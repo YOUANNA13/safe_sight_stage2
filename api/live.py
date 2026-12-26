@@ -9,7 +9,8 @@ from typing import Callable
 
 from fastapi import WebSocket
 
-SEVERITY = {"no_helmet": "high", "no_helmet_no_vest": "high", "no_vest": "medium", "chain_open": "high"}
+SEVERITY = {"no_helmet": "high", "no_helmet_no_vest": "high", "no_vest": "medium", "chain_open": "high",
+            "restricted_zone": "high", "danger_zone": "high"}
 CONTRACT_VIOLATIONS = ("no_helmet", "no_vest", "no_helmet_no_vest")
 HELMET_MISSING = ("no_helmet", "no_helmet_no_vest")
 VEST_MISSING = ("no_vest", "no_helmet_no_vest")
@@ -98,12 +99,18 @@ def camera_id(value) -> str:
 
 
 def default_camera_name(cam: str) -> str:
+    cam = cam.partition(":")[2] or cam
     m = re.fullmatch(r"cam(\d+)", cam)
     return f"Camera {m.group(1)}" if m else cam
 
 
 def ensure_camera(conn: sqlite3.Connection, cam: str, seen: str | None = None) -> None:
-    conn.execute("INSERT OR IGNORE INTO cameras (id, name) VALUES (?, ?)", (cam, default_camera_name(cam)))
+    # Stored ids are "<company id>:cam1" (see api/tenancy.py); the first migration still has plain ones.
+    if ":" in cam:
+        conn.execute("INSERT OR IGNORE INTO cameras (id, name, company_id) VALUES (?, ?, ?)",
+                     (cam, default_camera_name(cam), int(cam.partition(":")[0])))
+    else:
+        conn.execute("INSERT OR IGNORE INTO cameras (id, name) VALUES (?, ?)", (cam, default_camera_name(cam)))
     if seen:
         conn.execute("UPDATE cameras SET last_seen = ? WHERE id = ? AND (last_seen IS NULL OR last_seen < ?)",
                      (seen, cam, seen))
@@ -144,8 +151,8 @@ def refresh_daily(conn: sqlite3.Connection, day: str, cam: str) -> None:
         helmet = vest = index = None
     conn.execute(
         "INSERT OR REPLACE INTO daily_stats (date, camera_id, persons_seen, helmet_compliance, vest_compliance, "
-        "safety_index, violations, helmet_violations, vest_violations) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (day, cam, persons, helmet, vest, index, violations, helmet_v, vest_v))
+        "safety_index, violations, helmet_violations, vest_violations, company_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (day, cam, persons, helmet, vest, index, violations, helmet_v, vest_v, int(cam.partition(":")[0])))
 
 
 def combine(rows) -> dict:
@@ -161,13 +168,22 @@ def combine(rows) -> dict:
     return out
 
 
+def point_in_polygon(x: float, y: float, polygon: list) -> bool:
+    inside = False
+    for (x1, y1), (x2, y2) in zip(polygon, polygon[1:] + polygon[:1]):
+        if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1) + x1:
+            inside = not inside
+    return inside
+
+
 def new_id() -> str:
     return str(uuid.uuid4())
 
 
 def create_event(conn: sqlite3.Connection, *, cam: str, track_id: int | None, violation: str, ts: str,
                  confidence: float | None, bbox: list | None, snapshot_path: str | None,
-                 incident_id: int | None = None, event_id: str | None = None) -> tuple[str, str]:
+                 incident_id: int | None = None, event_id: str | None = None, source: str = "ai",
+                 worker_id: int | None = None, zone_id: int | None = None) -> tuple[str, str]:
     event_id = event_id or new_id()
     alert_id = new_id()
     conn.execute(
@@ -175,36 +191,49 @@ def create_event(conn: sqlite3.Connection, *, cam: str, track_id: int | None, vi
         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (event_id, cam, track_id, violation, ts, confidence, json.dumps(bbox) if bbox else None, snapshot_path, incident_id))
     conn.execute("INSERT INTO alerts (id, event_id, sent_ts) VALUES (?, ?, ?)", (alert_id, event_id, utc_now()))
+    if ":" in cam:
+        conn.execute("UPDATE events SET company_id = ?, source = ?, worker_id = ?, zone_id = ? WHERE id = ?",
+                     (int(cam.partition(":")[0]), source, worker_id, zone_id, event_id))
+        conn.execute("UPDATE alerts SET status = 'new' WHERE id = ?", (alert_id,))
     return event_id, alert_id
 
 
 ALERT_SELECT = """
-SELECT a.id AS alert_id, a.sent_ts, a.acknowledged, a.ack_ts, a.ack_by,
+SELECT a.id AS alert_id, a.sent_ts, a.acknowledged, a.ack_ts, a.ack_by, a.status, a.note, a.status_ts, a.status_by,
        e.id AS event_id, e.camera_id, e.track_id, e.violation, e.start_ts, e.end_ts, e.confidence, e.bbox,
-       e.snapshot_path
-FROM alerts a JOIN events e ON e.id = a.event_id
+       e.snapshot_path, e.company_id, e.source, e.worker_id, e.zone_id,
+       c.name AS camera_name, c.location AS location, z.name AS zone_name, z.kind AS zone_kind,
+       w.name AS worker_name, w.employee_id AS employee_id,
+       COALESCE(wd.name, cd.name) AS department, j.title AS job_title
+FROM alerts a JOIN events e ON e.id = a.event_id JOIN cameras c ON c.id = e.camera_id
+LEFT JOIN zones z ON z.id = e.zone_id LEFT JOIN workers w ON w.id = e.worker_id
+LEFT JOIN departments wd ON wd.id = w.department_id LEFT JOIN departments cd ON cd.id = c.department_id
+LEFT JOIN job_roles j ON j.id = w.job_role_id
 """
 
 
 def alert_payload(row: sqlite3.Row) -> dict:
     return {
-        "alert_id": row["alert_id"], "event_id": row["event_id"], "camera_id": row["camera_id"],
+        "alert_id": row["alert_id"], "event_id": row["event_id"], "camera_id": row["camera_id"].partition(":")[2],
         "track_id": row["track_id"], "violation": row["violation"], "severity": SEVERITY.get(row["violation"], "medium"),
         "ts": row["start_ts"], "end_ts": row["end_ts"], "sent_ts": row["sent_ts"],
         "confidence": row["confidence"], "bbox": json.loads(row["bbox"]) if row["bbox"] else None,
         "acknowledged": bool(row["acknowledged"]), "ack_ts": row["ack_ts"],
         "snapshot_url": f"/api/snapshots/{row['snapshot_path']}" if row["snapshot_path"] else None,
+        "status": row["status"], "status_ts": row["status_ts"], "status_by": row["status_by"], "note": row["note"],
+        "source": row["source"], "simulated": row["source"] == "demo",
+        "camera_name": row["camera_name"], "location": row["location"], "department": row["department"],
+        "zone": row["zone_name"], "zone_kind": row["zone_kind"],
+        "worker": {"id": row["worker_id"], "name": row["worker_name"], "employee_id": row["employee_id"],
+                   "job_title": row["job_title"]} if row["worker_id"] else None,
     }
 
 
 def ws_violation(row: sqlite3.Row) -> dict:
-    p = alert_payload(row)
-    return {"type": "violation", "alert_id": p["alert_id"], "event_id": p["event_id"], "camera_id": p["camera_id"],
-            "track_id": p["track_id"], "violation": p["violation"], "severity": p["severity"], "ts": p["ts"],
-            "bbox": p["bbox"], "snapshot_url": p["snapshot_url"]}
+    return dict(alert_payload(row), type="violation")
 
 
-def init_live(conn: sqlite3.Connection, cameras: int) -> None:
+def init_live(conn: sqlite3.Connection) -> None:
     conn.commit()
     conn.execute("PRAGMA foreign_keys = OFF")
     drop_detections_track_column(conn)
@@ -212,8 +241,6 @@ def init_live(conn: sqlite3.Connection, cameras: int) -> None:
     conn.commit()
     conn.execute("PRAGMA foreign_keys = ON")
     conn.executescript(SCHEMA)
-    for i in range(1, cameras + 1):
-        ensure_camera(conn, f"cam{i}")
 
 
 def drop_detections_track_column(conn: sqlite3.Connection) -> None:
@@ -290,16 +317,28 @@ def migrate_v1(conn: sqlite3.Connection) -> None:
 
 
 class AlertHub:
+    """Open dashboard and app connections. Every message goes to one company, or to one person in it."""
 
     def __init__(self):
-        self.clients: set[WebSocket] = set()
+        self.clients: dict[WebSocket, dict] = {}   # connection -> signed-in account
 
-    async def broadcast(self, message: dict) -> None:
-        for ws in list(self.clients):
-            try:
-                await ws.send_json(message)
-            except Exception:
-                self.clients.discard(ws)
+    async def _send(self, ws: WebSocket, message: dict) -> None:
+        try:
+            await ws.send_json(message)
+        except Exception:
+            self.clients.pop(ws, None)
+
+    async def broadcast(self, company_id: int, message: dict) -> None:
+        """To the company's dashboard users. Workers never get these: they hold other people's records."""
+        for ws, user in list(self.clients.items()):
+            if user["kind"] == "user" and user["company_id"] == company_id:
+                await self._send(ws, message)
+
+    async def deliver(self, notifications: list[dict]) -> None:
+        for n in notifications:
+            for ws, user in list(self.clients.items()):
+                if (user["kind"], user["id"]) == n["to"]:
+                    await self._send(ws, n["message"])
 
 
 Connect = Callable[[], sqlite3.Connection]

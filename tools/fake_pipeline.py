@@ -1,4 +1,4 @@
-import base64, io, json, random, sys, time, urllib.request, uuid
+import base64, io, json, os, random, sys, time, urllib.request, uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -10,7 +10,11 @@ src = Image.open(str(Path(__file__).resolve().parents[1] / "Frontend" / "sample.
 
 
 def post(path, body):
-    req = urllib.request.Request(API + path, json.dumps(body).encode(), {"Content-Type": "application/json"})
+    body = {**body, "simulated": True}  # stored and shown as DEMO, never as a real detection
+    headers = {"Content-Type": "application/json"}
+    if os.environ.get("SAFESIGHT_INGEST_KEY"):
+        headers["X-API-Key"] = os.environ["SAFESIGHT_INGEST_KEY"]
+    req = urllib.request.Request(API + path, json.dumps(body).encode(), headers)
     return json.load(urllib.request.urlopen(req))
 
 

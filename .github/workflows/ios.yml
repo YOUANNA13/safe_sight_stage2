@@ -1,0 +1,22 @@
+# Builds the iPhone app without signing, to check that it compiles. Start it by hand: Actions > iOS build > Run workflow.
+# Free while this repository is public. Uploading to the App Store needs a paid Apple account and signing (mobile/README.md).
+name: iOS build
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Flutter 3.35.7
+        run: |
+          git clone --depth 1 --branch 3.35.7 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter pub get
+      - run: flutter test
+      - run: flutter build ios --release --no-codesign --dart-define-from-file=config/production.json

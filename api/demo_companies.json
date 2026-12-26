@@ -1,0 +1,59 @@
+[
+  {
+    "code": "NILE", "name": "Nile Build Construction (Demo)", "industry": "Construction",
+    "departments": ["Site Operations", "Electrical", "Heavy Equipment"],
+    "job_roles": {
+      "Construction Worker": ["helmet", "vest", "boots"],
+      "Electrician": ["insulated_gloves", "helmet", "boots"],
+      "Crane Operator": ["helmet", "vest", "ear_protection"]
+    },
+    "managers": [
+      {"username": "nile.manager", "email": "manager@nile.test", "name": "Mariam Adel", "role": "project_manager"},
+      {"username": "nile.hse", "email": "hse@nile.test", "name": "Tarek Samir", "role": "hse"}
+    ],
+    "workers": [
+      {"employee_id": "1025", "name": "Ahmed Hassan", "department": "Site Operations", "job": "Construction Worker", "location": "Tower A, ground floor"},
+      {"employee_id": "1026", "name": "Mohamed Ali", "department": "Site Operations", "job": "Construction Worker", "location": "Tower A, floor 3"},
+      {"employee_id": "1027", "name": "Mahmoud Ibrahim", "department": "Electrical", "job": "Electrician", "location": "Main switch room"},
+      {"employee_id": "1028", "name": "Omar Khaled", "department": "Heavy Equipment", "job": "Crane Operator", "location": "Crane yard"},
+      {"employee_id": "1029", "name": "Youssef Mostafa", "department": "Site Operations", "job": "Construction Worker", "location": "Main gate"}
+    ],
+    "cameras": [
+      {"id": "cam1", "name": "Main gate", "location": "Site entrance", "department": "Site Operations"},
+      {"id": "cam2", "name": "Crane yard", "location": "Yard B", "department": "Heavy Equipment"},
+      {"id": "cam3", "name": "Switch room door", "location": "Tower A basement", "department": "Electrical"}
+    ],
+    "zones": [
+      {"camera": "cam1", "name": "Excavation edge", "kind": "restricted", "polygon": [[0.55, 0.45], [1, 0.45], [1, 1], [0.55, 1]]},
+      {"camera": "cam2", "name": "Crane swing radius", "kind": "machinery", "polygon": [[0.5, 0.4], [1, 0.4], [1, 1], [0.5, 1]]},
+      {"camera": "cam3", "name": "High-voltage room", "kind": "electrical", "polygon": [[0.6, 0.3], [1, 0.3], [1, 1], [0.6, 1]]}
+    ]
+  },
+  {
+    "code": "DELTA", "name": "Delta Steel Factory (Demo)", "industry": "Manufacturing",
+    "departments": ["Welding", "Production", "Maintenance"],
+    "job_roles": {
+      "Welding Worker": ["welding_helmet", "gloves", "protective_clothing"],
+      "Machine Operator": ["helmet", "goggles", "ear_protection"],
+      "General Factory Worker": ["helmet", "vest", "boots"]
+    },
+    "managers": [
+      {"username": "delta.manager", "email": "manager@delta.test", "name": "Karim Nabil", "role": "project_manager"},
+      {"username": "delta.hse", "email": "hse@delta.test", "name": "Salma Fathy", "role": "hse"}
+    ],
+    "workers": [
+      {"employee_id": "2001", "name": "Hany Farouk", "department": "Welding", "job": "Welding Worker", "location": "Welding hall"},
+      {"employee_id": "2002", "name": "Nour Saad", "department": "Production", "job": "Machine Operator", "location": "Press line 1"},
+      {"employee_id": "2003", "name": "Ali Gamal", "department": "Production", "job": "General Factory Worker", "location": "Loading bay"},
+      {"employee_id": "2004", "name": "Mona Reda", "department": "Maintenance", "job": "General Factory Worker", "location": "Workshop"}
+    ],
+    "cameras": [
+      {"id": "cam1", "name": "Press line", "location": "Production hall", "department": "Production"},
+      {"id": "cam2", "name": "Loading bay", "location": "Warehouse", "department": "Production"}
+    ],
+    "zones": [
+      {"camera": "cam1", "name": "Hydraulic press area", "kind": "machinery", "polygon": [[0.5, 0.4], [1, 0.4], [1, 1], [0.5, 1]]},
+      {"camera": "cam2", "name": "Forklift lane", "kind": "restricted", "polygon": [[0, 0.6], [1, 0.6], [1, 1], [0, 1]]}
+    ]
+  }
+]

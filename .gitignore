@@ -29,6 +29,8 @@ api/seed_users.json
 api/snapshots/
 api/*.db-*
 api/backup_*/
+demo_data/
+demo_accounts.local.json
 
 # Online deploy secrets (never commit)
 deploy/*.local.*

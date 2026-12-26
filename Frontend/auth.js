@@ -46,20 +46,21 @@ function logout() {
   if (session && typeof USE_MOCK !== "undefined" && !USE_MOCK) {
     fetch(API_URL + "/api/auth/logout", {
       method: "POST",
-      headers: { Authorization: "Bearer " + session.token },
+      headers: { Authorization: "Bearer " + session.token, "Content-Type": "application/json" },
+      body: JSON.stringify({ refresh_token: session.refresh_token || "" }),
       keepalive: true,
     }).catch(function () {});
   }
   try {
     sessionStorage.removeItem(SESSION_KEY);
   } catch (e) {}
-  window.location.replace("index.html");
+  window.location.replace("./");
 }
 
 const ROLE_PERMISSIONS = {
-  project_manager: ["view_stats", "view_alerts", "view_users", "view_reports"],
-  hse: ["view_stats", "view_alerts", "check_image", "view_reports"],
-  site_engineer: ["view_stats", "view_alerts", "check_image"],
+  project_manager: ["view_stats", "view_alerts", "view_users", "view_reports", "manage_users", "manage_alerts"],
+  hse: ["view_stats", "view_alerts", "check_image", "view_reports", "manage_alerts"],
+  site_engineer: ["view_stats", "view_alerts", "check_image", "manage_alerts"],
   hr_manager: ["view_stats", "view_users"],
 };
 
@@ -74,7 +75,7 @@ function hasPermission(permission) {
 function requireAuth() {
   const session = getSession();
   if (!session) {
-    window.location.replace("index.html");
+    window.location.replace("./");
     return null;
   }
   saveSession(session);
@@ -86,6 +87,6 @@ function requireAuth() {
 
 function protectFromBackButton() {
   window.addEventListener("pageshow", function (e) {
-    if (e.persisted && !getSession()) window.location.replace("index.html");
+    if (e.persisted && !getSession()) window.location.replace("./");
   });
 }

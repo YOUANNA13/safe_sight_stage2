@@ -1,4 +1,7 @@
 const CHART_COLORS = {
+  // Charts live on the analytics page, so their main color is the analytics section's blue.
+  accent: "#0284c7",
+  accentFill: "rgba(2, 132, 199, 0.14)",
   blue: "#3b82f6",
   orange: "#f59e0b",
   red: "#ef4444",
@@ -11,12 +14,23 @@ const CHART_COLORS = {
 // Axis text and grid lines follow the dashboard's light or dark theme.
 function setChartTheme() {
   const dark = document.documentElement.dataset.theme === "dark";
-  CHART_COLORS.muted = dark ? "#94a3b8" : "#64748b";
-  CHART_COLORS.grid = dark ? "rgba(148, 163, 184, 0.14)" : "rgba(100, 116, 139, 0.16)";
-  if (typeof Chart !== "undefined") Chart.defaults.color = CHART_COLORS.muted;
+  CHART_COLORS.muted = dark ? "#a3a3a3" : "#6b7280";
+  CHART_COLORS.grid = dark ? "rgba(163, 163, 163, 0.14)" : "rgba(107, 114, 128, 0.16)";
+  CHART_COLORS.accent = dark ? "#38bdf8" : "#0284c7";
+  CHART_COLORS.accentFill = dark ? "rgba(56, 189, 248, 0.16)" : "rgba(2, 132, 199, 0.14)";
+  if (typeof Chart !== "undefined") {
+    Chart.defaults.color = CHART_COLORS.muted;
+    Chart.defaults.font.size = Math.round(12 * chartScale());
+  }
 }
-const TYPE_COLORS = { no_helmet: CHART_COLORS.blue, no_vest: CHART_COLORS.orange, no_helmet_no_vest: CHART_COLORS.red,
-                      chain_open: CHART_COLORS.purple };
+
+// The text size setting scales the page with CSS zoom, but Chart.js finds the wrong point under the mouse inside a
+// zoomed element. So the chart boxes undo the zoom (dashboard.css) and the charts get bigger fonts here instead.
+function chartScale() {
+  return parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--zoom")) || 1;
+}
+// Violation types are colored by how serious they are: both missing is the worst (red), vest only the mildest (yellow).
+const TYPE_COLORS = { no_helmet_no_vest: "#dc2626", no_helmet: "#f97316", no_vest: "#eab308", chain_open: "#db2777" };
 if (typeof Chart !== "undefined") Chart.defaults.font.family = "Segoe UI, Tahoma, Arial";
 setChartTheme();
 
@@ -27,8 +41,21 @@ function chartLocale() {
   return currentLang === "ar" ? "ar-EG-u-nu-latn" : "en-GB";
 }
 
+// Two short lines under each point ("Thu" over "17"), so the dates stay straight and readable on a phone.
 function dayLabel(iso) {
-  return new Date(iso + "T00:00").toLocaleDateString(chartLocale(), { weekday: "short", day: "numeric" });
+  const d = new Date(iso + "T00:00");
+  return [d.toLocaleDateString(chartLocale(), { weekday: "short" }), d.toLocaleDateString(chartLocale(), { day: "numeric" })];
+}
+
+function resizeVisibleCharts() {
+  Object.keys(charts).forEach(function (id) {
+    if (charts[id].canvas.offsetParent) charts[id].resize();
+  });
+}
+
+// Labels under the charts never tilt; when there are too many to fit, Chart.js skips some.
+function X_TICKS() {
+  return { color: CHART_COLORS.muted, maxRotation: 0, autoSkip: true, autoSkipPadding: 4, font: { size: Math.round(11 * chartScale()) } };
 }
 
 function hourLabel(h) {
@@ -47,7 +74,7 @@ function baseOptions(extra) {
         tooltip: { rtl: rtl, textDirection: rtl ? "rtl" : "ltr" },
       },
       scales: {
-        x: { reverse: rtl, grid: { display: false }, ticks: { color: CHART_COLORS.muted } },
+        x: { reverse: rtl, grid: { display: false }, ticks: X_TICKS() },
         y: { beginAtZero: true, ticks: { color: CHART_COLORS.muted, precision: 0 }, grid: { color: CHART_COLORS.grid } },
       },
     },
@@ -91,8 +118,8 @@ async function renderCharts() {
       datasets: [{
         label: t("violation"),
         data: data.violationsByHour,
-        borderColor: CHART_COLORS.orange,
-        backgroundColor: "rgba(245, 158, 11, 0.15)",
+        borderColor: CHART_COLORS.accent,
+        backgroundColor: CHART_COLORS.accentFill,
         fill: true,
         tension: 0.35,
         cubicInterpolationMode: "monotone",
@@ -109,7 +136,7 @@ async function renderCharts() {
       datasets: [{
         label: t("violation"),
         data: data.violationsByDay,
-        backgroundColor: CHART_COLORS.blue,
+        backgroundColor: CHART_COLORS.accent,
         borderRadius: 6,
       }],
     },
@@ -155,7 +182,7 @@ async function renderCharts() {
     },
     options: baseOptions({
       scales: {
-        x: { reverse: currentLang === "ar", grid: { display: false }, ticks: { color: CHART_COLORS.muted } },
+        x: { reverse: currentLang === "ar", grid: { display: false }, ticks: X_TICKS() },
         y: {
           min: 0,
           max: 100,
@@ -203,8 +230,10 @@ function drawSpark(id, values) {
 
 function renderOverviewCharts(data) {
   const avgCompliance = average(data.complianceByDay);
-  const todayCompliance = data.complianceByDay[data.complianceByDay.length - 1];
-  const score = todayCompliance !== null && todayCompliance !== undefined ? todayCompliance : avgCompliance;
+  // The ring is the average over the chosen range (the KPI card above shows today); label it with that range.
+  const score = avgCompliance;
+  const rangeText = t(chartDays === 7 ? "last7Days" : chartDays === 14 ? "last14Days" : "last30Days");
+  document.querySelectorAll(".range-label").forEach(function (el) { el.textContent = rangeText; });
   const ring = document.getElementById("scoreRing");
   if (ring) {
     ring.style.setProperty("--pct", score === null ? 0 : score);
@@ -223,8 +252,8 @@ function renderOverviewCharts(data) {
           {
             label: t("violationsLabel"),
             data: data.violationsByDay,
-            borderColor: CHART_COLORS.orange,
-            backgroundColor: "rgba(245, 158, 11, 0.14)",
+            borderColor: CHART_COLORS.accent,
+            backgroundColor: CHART_COLORS.accentFill,
             fill: true,
             tension: 0.35,
             cubicInterpolationMode: "monotone",
@@ -234,8 +263,8 @@ function renderOverviewCharts(data) {
           {
             label: t("safetyScore"),
             data: data.complianceByDay,
-            borderColor: CHART_COLORS.blue,
-            backgroundColor: CHART_COLORS.blue,
+            borderColor: CHART_COLORS.green,
+            backgroundColor: CHART_COLORS.green,
             tension: 0.35,
             cubicInterpolationMode: "monotone",
             spanGaps: true,
@@ -252,7 +281,7 @@ function renderOverviewCharts(data) {
           tooltip: { rtl: rtl, textDirection: rtl ? "rtl" : "ltr" },
         },
         scales: {
-          x: { reverse: rtl, grid: { display: false }, ticks: { color: CHART_COLORS.muted } },
+          x: { reverse: rtl, grid: { display: false }, ticks: X_TICKS() },
           y: { beginAtZero: true, position: rtl ? "right" : "left", ticks: { color: CHART_COLORS.muted, precision: 0 },
                grid: { color: CHART_COLORS.grid } },
           y2: { min: 0, max: 100, position: rtl ? "left" : "right", grid: { display: false },
