@@ -1,12 +1,14 @@
 {
-    "name": "safesight_mobile",
-    "short_name": "safesight_mobile",
+    "id": "/app/",
+    "name": "AI SafeSight",
+    "short_name": "AI SafeSight",
+    "description": "Workplace safety alerts for managers and workers.",
     "start_url": ".",
+    "scope": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
     "orientation": "portrait-primary",
+    "background_color": "#FFFFFF",
+    "theme_color": "#111827",
     "prefer_related_applications": false,
     "icons": [
         {

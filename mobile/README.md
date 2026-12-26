@@ -20,6 +20,18 @@ The browser version is a preview. Rebuild it after changing the app:
 flutter build web --release --base-href /app/ --no-web-resources-cdn
 ```
 
+### Installable web app (PWA)
+
+The online server shows the copy in `deploy/web_app` at `/app/`. After changing the app, build it again and replace that folder:
+
+```powershell
+flutter build web --release --base-href /app/ --no-web-resources-cdn --dart-define-from-file=config/production.json
+```
+
+Copy `build/web` to `deploy/web_app` without `*.symbols`, `skwasm*`, `flutter_service_worker.js` and
+`.last_build_id`: they are not used. `web/sw.js` lets the app open offline.
+Install it from the browser: Android Chrome, menu, Install app; iPhone Safari, Share, Add to Home Screen.
+
 On a phone or emulator: `flutter run`. Set the server with the button at the top left of the sign-in page:
 `http://10.0.2.2:8000` for the Android emulator, `http://<PC address>:8000` for a phone on the same Wi-Fi
 (start the server with `--host 0.0.0.0`). Plain `http` works in development builds only.

@@ -10,6 +10,8 @@ RUN pip install --no-cache-dir -r api/requirements-online.txt
 COPY api api
 COPY Frontend Frontend
 COPY powerbi/AI_SafeSight_CHV.pdf powerbi/AI_SafeSight_CHV.pdf
+# The Flutter app for browsers, already built (see mobile/README.md). The server shows it at /app/.
+COPY deploy/web_app mobile/build/web
 RUN rm -f api/seed_users.example.json api/seed_users.json api/*.db
 
 # TZ: report and dashboard times are the server's local time: Egypt, not UTC. Override it on Render for another country.

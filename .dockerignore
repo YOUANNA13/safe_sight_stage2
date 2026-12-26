@@ -2,6 +2,7 @@
 !api/
 !Frontend/
 !powerbi/AI_SafeSight_CHV.pdf
+!deploy/web_app/
 api/*.db
 api/snapshots/
 api/seed_users.json
